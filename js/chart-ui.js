@@ -4,7 +4,7 @@
  * Center Palace Plain-Language Locator, Horizontal Horoscope Timeline, and Mobile Dual Views.
  */
 
-import { formatPalaceTitle } from './astro-engine.js';
+import { formatPalaceTitle, getLocalTodayDateStr } from './astro-engine.js';
 import { PALACE_ESSENCE, MAJOR_STARS, getDualStarCombo, MUTAGEN_SHORT_MEANING } from './knowledge-base.js';
 
 const GRID_BRANCH_ORDER = ['巳', '午', '未', '申', '辰', '酉', '卯', '戌', '寅', '丑', '子', '亥'];
@@ -285,6 +285,7 @@ export class ChartUI {
     `;
 
     const origBadgeText = isBeipai || this.chartDetailMode === 'pro' ? '來因' : '因';
+    const isMultiLayerRoles = roleChips.length >= 3;
 
     return `
       <button type="button"
@@ -301,7 +302,7 @@ export class ChartUI {
               ${palace.isOriginalPalace ? `<span class="seal-badge" title="來因宮（生年天干所在宮位）">${origBadgeText}</span>` : ''}
               <span class="palace-relation-tag hidden" data-role="rel-tag"></span>
             </div>
-            <div class="role-chip-row">${roleChips.join('')}</div>
+            <div class="role-chip-row ${isMultiLayerRoles ? 'is-multi-layer' : ''}">${roleChips.join('')}</div>
           </div>
 
           <div class="palace-stars-area">
@@ -383,7 +384,12 @@ export class ChartUI {
       ? [
           overlay.decadalRole ? `大限${overlay.decadalCanonical}` : '',
           overlay.yearlyRole ? `${this.horoscope.selectedYear} 流年${overlay.yearlyCanonical}` : '',
-          overlay.monthlyRole ? `${this.horoscope.activeMonthly.label} ${overlay.monthlyCanonical}` : '',
+          overlay.monthlyRole && this.horoscope.activeMonthly ? `農曆${this.horoscope.activeMonthly.label}${overlay.monthlyCanonical}` : '',
+          overlay.dailyRole && this.horoscope.activeDaily
+            ? (palace.index === this.horoscope.activeDaily.lifePalaceIndex
+                ? `${this.horoscope.activeDaily.shortMd} 日命（${palace.title}）`
+                : `${this.horoscope.activeDaily.shortMd} ${overlay.dailyRole}（日命：${this.horoscope.activeDaily.lifePalaceTitle}）`)
+            : '',
         ].filter(Boolean).join(' · ')
       : '純本命盤視圖';
 
@@ -707,12 +713,13 @@ export class ChartUI {
             <span class="text-[0.72rem] text-[var(--text-secondary)]">
               ${isNatal
                 ? '目前顯示：純本命盤'
-                : `${h.activeDecadal.ganZhi}大限（${h.activeDecadal.ageRange[0]}–${h.activeDecadal.ageRange[1]}歲） × ${h.activeYearly.year} ${h.activeYearly.ganZhi}流年${h.activeMonthly ? ` × ${h.activeMonthly.label}` : ''}`}
+                : `${h.activeDecadal.ganZhi}大限（${h.activeDecadal.ageRange[0]}–${h.activeDecadal.ageRange[1]}歲） × ${h.activeYearly.year} ${h.activeYearly.ganZhi}流年${h.activeMonthly ? ` × 農曆${h.activeMonthly.label}` : ''}${h.activeDaily ? ` × ${h.activeDaily.shortMd}流日` : ''}`}
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <button type="button" class="btn-ghost rounded-lg px-2 py-1 text-[0.7rem] font-medium cursor-pointer" data-timeline-action="toggle-grid" title="在橫向滑動與展開網格間切換">${isGrid ? '單列滑動' : '網格展開'}</button>
             <button type="button" class="btn-ghost rounded-lg px-2.5 py-1 text-[0.7rem] font-medium cursor-pointer" data-timeline-action="today">切回今年</button>
+            <button type="button" class="btn-primary rounded-lg px-2.5 py-1 text-[0.7rem] font-semibold cursor-pointer" data-timeline-action="locate-today" title="一鍵定位系統今日的大限、流年、農曆流月與今日流日">定位今日</button>
             <button type="button" class="btn-ghost rounded-lg px-2.5 py-1 text-[0.7rem] font-medium cursor-pointer ${isNatal ? 'border-[var(--accent-primary)] text-[var(--accent-primary-strong)] bg-[var(--accent-primary-soft)]' : ''}" data-timeline-action="natal">${isNatal ? '顯示運限疊加' : '純本命視圖'}</button>
           </div>
         </div>
@@ -772,7 +779,7 @@ export class ChartUI {
     container.querySelectorAll('[data-decadal-step]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (this.cb.onHoroscopeChange) {
-          this.cb.onHoroscopeChange({ mode: 'horoscope', decadalStepIndex: Number(btn.dataset.decadalStep), selectedMonthIndex: null });
+          this.cb.onHoroscopeChange({ mode: 'horoscope', decadalStepIndex: Number(btn.dataset.decadalStep), selectedMonthIndex: null, selectedDailyDate: null });
         }
       });
     });
@@ -790,6 +797,7 @@ export class ChartUI {
           this.cb.onHoroscopeChange({
             mode: 'horoscope',
             selectedMonthIndex: this.horoscope.selectedMonthIndex === nextIdx ? null : nextIdx,
+            selectedDailyDate: null,
           });
         }
       });
@@ -802,8 +810,8 @@ export class ChartUI {
           this.cb.onHoroscopeChange({
             mode: 'horoscope',
             selectedDailyDate: val,
-            selectedYear: val ? Number(val.split('-')[0]) : this.horoscope.selectedYear,
-          });
+            syncFromDaily: Boolean(val),
+          }, { scrollToTactical: Boolean(val) });
         }
       });
     }
@@ -816,12 +824,19 @@ export class ChartUI {
           return;
         }
         if (!this.cb.onHoroscopeChange) return;
-        if (act === 'today') {
+        if (act === 'locate-today') {
+          const todayStr = getLocalTodayDateStr();
+          this.cb.onHoroscopeChange({
+            mode: 'horoscope',
+            selectedDailyDate: todayStr,
+            syncFromDaily: true,
+          }, { scrollToTactical: true, focusDaily: true });
+        } else if (act === 'today') {
           this.cb.onHoroscopeChange({ mode: 'horoscope', decadalStepIndex: null, selectedYear: new Date().getFullYear(), selectedMonthIndex: null, selectedDailyDate: null });
         } else if (act === 'natal') {
           this.cb.onHoroscopeChange({ mode: this.horoscope.mode === 'natal' ? 'horoscope' : 'natal' });
         } else if (act === 'clear-month') {
-          this.cb.onHoroscopeChange({ selectedMonthIndex: null });
+          this.cb.onHoroscopeChange({ selectedMonthIndex: null, selectedDailyDate: null });
         } else if (act === 'clear-daily') {
           this.cb.onHoroscopeChange({ selectedDailyDate: null });
         }
@@ -895,7 +910,8 @@ export class ChartUI {
             <div class="flex flex-wrap gap-1.5 mb-2.5">
               ${overlay.decadalRole ? `<span class="role-chip scope-decadal">大限${escapeHtml(overlay.decadalCanonical)}</span>` : ''}
               ${overlay.yearlyRole ? `<span class="role-chip scope-yearly">${this.horoscope.selectedYear}流年${escapeHtml(overlay.yearlyCanonical)}</span>` : ''}
-              ${overlay.monthlyRole ? `<span class="role-chip scope-monthly">${escapeHtml(this.horoscope.activeMonthly.label)}${escapeHtml(overlay.monthlyCanonical)}</span>` : ''}
+              ${overlay.monthlyRole && this.horoscope.activeMonthly ? `<span class="role-chip scope-monthly">農曆${escapeHtml(this.horoscope.activeMonthly.label)}${escapeHtml(overlay.monthlyCanonical)}</span>` : ''}
+              ${overlay.dailyRole && this.horoscope.activeDaily ? `<span class="role-chip scope-daily">${escapeHtml(this.horoscope.activeDaily.shortMd)}日${escapeHtml(overlay.dailyCanonical)}</span>` : ''}
             </div>
           ` : ''}
 

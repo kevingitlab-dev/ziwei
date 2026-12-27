@@ -507,15 +507,25 @@ function renderSavedProfilesList() {
   listEl.querySelectorAll('[data-delete-profile]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.deleteProfile;
+      const wasActive = Boolean(state.profile && state.profile.id === id);
       const { removed, index } = ProfileStore.remove(id);
-      renderSavedProfilesList();
+      if (wasActive) {
+        const fallback = ProfileStore.getInitialProfile();
+        loadAndRenderProfile(fallback, { resetHoroscope: false, resetSelectedPalace: false });
+      } else {
+        renderSavedProfilesList();
+      }
       if (removed) {
         showToast(`已刪除命例「${removed.name || removed.nickname}」`, {
           actionLabel: '復原',
-          duration: 6000,
+          duration: 5000,
           onAction: () => {
             ProfileStore.restore(removed, index);
-            renderSavedProfilesList();
+            if (wasActive) {
+              loadAndRenderProfile(removed, { resetHoroscope: false, resetSelectedPalace: false });
+            } else {
+              renderSavedProfilesList();
+            }
             showToast(`已復原命例「${removed.name || removed.nickname}」`);
           },
         });
@@ -584,20 +594,35 @@ function loadAndRenderProfile(profile, { resetHoroscope = false, resetSelectedPa
   }
 }
 
-function handleHoroscopeChange(patch) {
-  state.horoscopeOpts = { ...state.horoscopeOpts, ...patch };
-  if ('decadalStepIndex' in patch && patch.decadalStepIndex !== null && !('selectedYear' in patch)) {
-    state.horoscopeOpts.selectedYear = null;
+function handleHoroscopeChange(patch, uiOpts = {}) {
+  const nextOpts = { ...state.horoscopeOpts, ...patch };
+  if ('decadalStepIndex' in patch && patch.decadalStepIndex !== null && !('selectedYear' in patch) && !patch.syncFromDaily) {
+    nextOpts.selectedYear = null;
   }
-  state.horoscope = resolveHoroscope(state.chart, state.horoscopeOpts);
-  state.horoscopeOpts.decadalStepIndex = state.horoscope.decadalStepIndex;
-  state.horoscopeOpts.selectedYear = state.horoscope.selectedYear;
+  state.horoscope = resolveHoroscope(state.chart, nextOpts);
+  state.horoscopeOpts = {
+    mode: state.horoscope.mode,
+    decadalStepIndex: state.horoscope.decadalStepIndex,
+    selectedYear: state.horoscope.selectedYear,
+    selectedMonthIndex: state.horoscope.selectedMonthIndex,
+    selectedDailyDate: state.horoscope.selectedDailyDate,
+  };
 
   chartUI.render(state.chart, state.horoscope, {
     selectedPalaceIndex: state.selectedPalaceIndex,
     chartDetailMode: state.chartDetailMode,
   });
   reportEngine.render(state.chart, state.horoscope, state.theme);
+
+  if (uiOpts.scrollToTactical && state.desktopLayout !== 'chart') {
+    const targetId = uiOpts.focusDaily
+      ? '#tactical-horoscope-section'
+      : (state.horoscope.activeMonthly ? '#tactical-monthly-card' : '#tactical-horoscope-section');
+    setTimeout(() => {
+      const el = document.querySelector(targetId) || document.querySelector('#tactical-daily-card');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  }
 }
 
 function bindGlobalEvents() {
@@ -836,6 +861,12 @@ function init() {
 
   reportEngine = new ReportEngine(document.getElementById('report-container'), {
     onToast: showToast,
+    onSelectMonth: (monthListIndex) => {
+      handleHoroscopeChange(
+        { mode: 'horoscope', selectedMonthIndex: monthListIndex, selectedDailyDate: null },
+        { scrollToTactical: true },
+      );
+    },
   });
 
   applyTheme(state.theme, false);

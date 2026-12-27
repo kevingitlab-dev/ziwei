@@ -410,13 +410,25 @@ details.clean-details[open] > summary .chev {
   .workspace-grid[data-layout="split"] .major-star-name {
     font-size: 0.9rem;
   }
+  .workspace-grid[data-layout="split"] .palace-header {
+    align-items: flex-start;
+    gap: 3px;
+  }
   .workspace-grid[data-layout="split"] .role-chip-row {
     flex-wrap: nowrap;
     gap: 2px;
   }
   .workspace-grid[data-layout="split"] .role-chip {
-    font-size: 0.56rem;
-    padding: 1.5px 3.5px;
+    font-size: 0.54rem;
+    padding: 1px 3px;
+  }
+  .workspace-grid[data-layout="split"] .role-chip-row.is-multi-layer {
+    gap: 1.5px 2px;
+  }
+  .workspace-grid[data-layout="split"] .seal-badge,
+  .workspace-grid[data-layout="split"] .palace-relation-tag {
+    padding: 1.5px 3px;
+    font-size: 0.54rem;
   }
 
   .workspace-grid[data-layout="chart"] {
@@ -576,7 +588,7 @@ details.clean-details[open] > summary .chev {
 
 .palace-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 4px;
   border-bottom: 1px solid var(--border-card);
@@ -587,8 +599,9 @@ details.clean-details[open] > summary .chev {
 .palace-title-wrap {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .palace-name {
@@ -616,6 +629,16 @@ details.clean-details[open] > summary .chev {
   flex-wrap: wrap;
   gap: 3px;
   justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+/* Compact 2-column stacked layout when 3-4 layers (大/流/月/日) are active simultaneously */
+.role-chip-row.is-multi-layer {
+  display: grid !important;
+  grid-template-columns: repeat(2, auto);
+  justify-content: end;
+  align-items: center;
+  gap: 2px;
 }
 
 .role-chip {
@@ -776,10 +799,15 @@ details.clean-details[open] > summary .chev {
 .mutagen-pill.scope-yearly {
   border: 1.3px dashed;
 }
-.mutagen-pill.scope-monthly,
-.mutagen-pill.scope-daily {
-  border: 1px dotted;
+.mutagen-pill.scope-monthly {
+  border: 1.2px dotted;
   font-size: 0.58rem;
+  padding: 1.5px 4px;
+}
+.mutagen-pill.scope-daily {
+  border: 1px solid;
+  border-radius: 5px;
+  font-size: 0.56rem;
   padding: 1.5px 4px;
 }
 
@@ -1497,6 +1525,79 @@ details.clean-details[open] > summary .chev {
   z-index: -1;
 }
 
+/* Tactical Monthly / Daily & Multi-Layer Mutagen Convergence Cards */
+.convergence-card {
+  background: linear-gradient(135deg, var(--accent-primary-soft), var(--bg-surface));
+  border: 1px solid var(--accent-primary-border);
+  border-left: 4px solid var(--accent-primary);
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+
+.tactical-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--accent-primary-border);
+  border-radius: 18px;
+  padding: 20px 22px;
+  box-shadow: var(--shadow-card);
+  scroll-margin-top: 86px;
+}
+
+.tactical-card.is-daily {
+  border-color: var(--mutagen-ke-border);
+}
+
+.tactical-mutagen-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  .tactical-mutagen-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.tactical-mutagen-tile {
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-card);
+}
+
+.tactical-overlap-alert {
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  line-height: 1.65;
+  border: 1px solid var(--mutagen-ji-border);
+  background: var(--mutagen-ji-bg);
+  color: var(--mutagen-ji-text);
+}
+.tactical-overlap-alert.is-positive {
+  border-color: var(--mutagen-lu-border);
+  background: var(--mutagen-lu-bg);
+  color: var(--mutagen-lu-text);
+}
+
+.daily-tactics-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (min-width: 640px) {
+  .daily-tactics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.daily-tactics-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-card);
+}
+
 /* Subtle checklist styling */
 .checklist-item {
   display: flex;
@@ -1756,6 +1857,37 @@ details.clean-details[open] > summary .chev {
     box-shadow: none !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  .tactical-card,
+  .convergence-card,
+  .tactical-mutagen-tile,
+  .tactical-overlap-alert,
+  .daily-tactics-box,
+  .palace-cell,
+  .print-avoid-break {
+    background: #FFFFFF !important;
+    border-color: #CBD5E1 !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .tactical-card,
+  .convergence-card {
+    padding: 12px 14px !important;
+    border-radius: 12px !important;
+  }
+
+  .tactical-overlap-alert {
+    background: #FEF2F2 !important;
+    border-color: #FCA5A5 !important;
+    color: #7F1D1D !important;
+  }
+  .tactical-overlap-alert.is-positive {
+    background: #ECFDF5 !important;
+    border-color: #86EFAC !important;
+    color: #14532D !important;
   }
 
   .report-card.mb-4 {

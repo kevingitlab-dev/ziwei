@@ -21,6 +21,7 @@ import {
   MUTAGEN_PALACE_MATRIX,
   DECADE_STAGE_THEMES,
   MUTAGEN_SHORT_MEANING,
+  DAILY_PALACE_TACTICS,
 } from './knowledge-base.js';
 
 const BYOK_STORAGE_KEY = 'ziwei_byok_config_v1';
@@ -411,6 +412,238 @@ function getNatalMutagenText(palace) {
 }
 
 /**
+ * Detect palaces where >= 3 cross-layer mutagens (origin/decadal/yearly/monthly) converge.
+ */
+export function buildMultiMutagenConvergence(chart, horoscope) {
+  if (!chart || !horoscope || horoscope.mode !== 'horoscope') return [];
+  const scopeOrder = { origin: '本命', decadal: '大限', yearly: '流年', monthly: '流月' };
+  const results = [];
+
+  chart.palaces.forEach((p, idx) => {
+    const overlay = horoscope.palaceOverlays[idx];
+    if (!overlay || !overlay.mutagenBadges) return;
+    const crossLayer = overlay.mutagenBadges.filter((b) => b.scope in scopeOrder);
+    const distinctScopes = new Set(crossLayer.map((b) => b.scope));
+    if (crossLayer.length < 3 || distinctScopes.size < 2) return;
+
+    const hasLu = crossLayer.some((b) => b.type === '祿');
+    const hasQuan = crossLayer.some((b) => b.type === '權');
+    const hasKe = crossLayer.some((b) => b.type === '科');
+    const hasJi = crossLayer.some((b) => b.type === '忌');
+
+    let summary = '';
+    if (hasJi && (hasLu || hasQuan)) {
+      summary = '此宮同時匯聚「資源／推進（祿權）」與「壓力重校（忌）」，屬於高機會與高磨合並存的關鍵戰區——外部機會湧入極快，但必須同步建立合約、邊界與風險停損機制，才能將震盪轉化為長線跳板。';
+    } else if (hasJi && !hasLu && !hasQuan) {
+      summary = '多層級化忌與提醒訊號同步聚焦此處，代表本階段必須將「制度防呆、溝通覆核與保守緩衝」列為首要紀律；先穩住底盤，比急著加速擴張更能守住成果。';
+    } else if (hasLu && hasQuan && hasKe) {
+      summary = '祿、權、科三吉化交會同宮，形成極稀缺的資源＋主導＋聲譽共振窗口！只要能明確收斂目標並主動交付成果，容易在此領域取得超越預期的躍升。';
+    } else {
+      summary = '多個時間層級的正向動能集中於同一宮位，是本階段最值得主動投入心力、爭取舞台與放大長期影響力的焦點核心。';
+    }
+
+    const opp = chart.palaces[p.oppositeIndex];
+    results.push({
+      palaceIndex: idx,
+      palaceTitle: p.title,
+      clashPalaceTitle: opp ? opp.title : '',
+      domain: PALACE_ESSENCE[p.name] ? PALACE_ESSENCE[p.name].modernDomain : '',
+      count: crossLayer.length,
+      badges: crossLayer.map((b) => ({
+        ...b,
+        scopeLabel: scopeOrder[b.scope],
+      })),
+      hasTension: hasJi,
+      hasResonance: hasLu || hasQuan || hasKe,
+      summary,
+    });
+  });
+
+  return results.sort((a, b) => b.count - a.count);
+}
+
+/**
+ * Build dynamic Monthly Tactical Card data when a lunar month is selected.
+ */
+export function buildMonthlyTacticalCard(chart, horoscope, metrics, annualDoItems = [], annualAvoidItems = []) {
+  const mo = horoscope && horoscope.activeMonthly;
+  if (!mo) return null;
+
+  const moPaths = horoscope.mutagenPaths.monthly || [];
+  const decPaths = horoscope.mutagenPaths.decadal || [];
+  const yrPaths = horoscope.mutagenPaths.yearly || [];
+  const scoreEntry = metrics && metrics.monthlyScores
+    ? metrics.monthlyScores.find((m) => m.listIndex === mo.listIndex)
+    : null;
+
+  const roleLabels = {
+    '祿': '月祿・機會點',
+    '權': '月權・推進點',
+    '科': '月科・貴人／口碑',
+    '忌': '月忌・風險／防呆',
+  };
+
+  const mutagenTiles = ['祿', '權', '科', '忌'].map((mType) => {
+    const m = moPaths.find((x) => x.type === mType);
+    if (!m) return null;
+    const mat = MUTAGEN_PALACE_MATRIX[mType] && MUTAGEN_PALACE_MATRIX[mType][m.roleCanonical || m.palaceName];
+    return {
+      type: mType,
+      title: roleLabels[mType],
+      starName: m.starName,
+      palaceTitle: m.palaceTitle,
+      roleCanonical: m.roleCanonical,
+      clashPalaceTitle: m.clashPalaceTitle,
+      brief: mat ? mat.headline : MUTAGEN_SHORT_MEANING[mType],
+      action: mat ? mat.action : '',
+    };
+  }).filter(Boolean);
+
+  // Detect same-palace or opposite-palace overlaps with decadal & yearly mutagens
+  const overlapAlerts = [];
+  const seenAlertKeys = new Set();
+  const checkAgainst = [
+    ...decPaths.map((x) => ({ ...x, layer: '大限' })),
+    ...yrPaths.map((x) => ({ ...x, layer: '流年' })),
+  ];
+
+  moPaths.forEach((mm) => {
+    checkAgainst.forEach((cm) => {
+      const samePalace = mm.palaceIndex === cm.palaceIndex;
+      const oppositeClash = mm.clashPalaceIndex === cm.palaceIndex;
+      if (!samePalace && !oppositeClash) return;
+
+      let kind = '';
+      let severity = 'positive';
+      let desc = '';
+
+      if (mm.type === '忌' && cm.type === '忌') {
+        kind = samePalace ? '雙忌疊加警示' : '雙忌對沖警示';
+        severity = 'caution';
+        desc = `月忌（${mm.starName}）與${cm.layer}化${cm.type}（${cm.starName}）於「${mm.palaceTitle}${oppositeClash ? ` ↔ ${cm.palaceTitle}` : ''}」產生強烈引動，本月涉及該領域的溝通、合約與情緒決策務必保留雙倍緩衝。`;
+      } else if ((mm.type === '忌' && cm.type === '祿') || (mm.type === '祿' && cm.type === '忌')) {
+        kind = samePalace ? '祿忌交戰提醒' : '祿忌對沖提醒';
+        severity = 'caution';
+        desc = `月${mm.type}（${mm.starName}）與${cm.layer}化${cm.type}（${cm.starName}）在「${mm.palaceTitle}${oppositeClash ? ` ↔ ${cm.palaceTitle}` : ''}」同時拉扯，代表機會來得快但也伴隨額外條件或消耗，先審核細節再承諾。`;
+      } else if (mm.type === '祿' && cm.type === '祿' && samePalace) {
+        kind = '雙祿共振順風';
+        severity = 'positive';
+        desc = `月祿（${mm.starName}）疊加${cm.layer}化${cm.type}（${cm.starName}）同照「${mm.palaceTitle}」，資源與貴人助力顯著放大，非常適合推進關鍵提案或變現合作。`;
+      } else if (mm.type === '權' && cm.type === '權' && samePalace) {
+        kind = '雙權加速推進';
+        severity = 'positive';
+        desc = `月權與${cm.layer}化${cm.type}同聚「${mm.palaceTitle}」，執行力與話語權拉滿，記得兼顧夥伴感受避免步伐過急。`;
+      } else if (mm.type === '科' && (cm.type === '祿' || cm.type === '科') && samePalace) {
+        kind = '吉化貴人護航';
+        severity = 'positive';
+        desc = `月科（${mm.starName}）匯聚${cm.layer}化${cm.type}於「${mm.palaceTitle}」，適合公開發表、建立口碑與尋求前輩背書。`;
+      }
+
+      if (!kind) return;
+      const key = `${kind}:${mm.palaceIndex}:${cm.palaceIndex}:${cm.layer}`;
+      if (seenAlertKeys.has(key)) return;
+      seenAlertKeys.add(key);
+      overlapAlerts.push({ kind, severity, desc });
+    });
+  });
+
+  // Sort caution alerts first for clarity
+  overlapAlerts.sort((a, b) => (a.severity === 'caution' ? -1 : 1) - (b.severity === 'caution' ? -1 : 1));
+
+  // Build 3 unique monthly actions deduplicated against annual checklist
+  const annualTexts = new Set([...annualDoItems, ...annualAvoidItems].map((x) => (x && x.title ? x.title.trim() : '')));
+  const moLu = moPaths.find((x) => x.type === '祿');
+  const moQuan = moPaths.find((x) => x.type === '權');
+  const moJi = moPaths.find((x) => x.type === '忌');
+  const moLifeEssence = PALACE_ESSENCE[mo.lifePalaceName] || PALACE_ESSENCE['命宮'];
+
+  const actionCandidates = [
+    `本月重心圍繞「${moLifeEssence.modernDomain}」（本命${mo.lifePalaceTitle}疊流年${mo.yearlyRoleTitle}），可為此領域訂出一個月底前可驗收的小里程碑。`,
+    moLu ? `順應月祿落入「${moLu.palaceTitle}（月${moLu.roleCanonical}）」，主動預約相關洽談、分享或資源交換，把握本月順風口。` : null,
+    moQuan ? `善用月權落入「${moQuan.palaceTitle}（月${moQuan.roleCanonical}）」，集中火力推進最需拍板的難題。` : null,
+    moJi ? `對月忌所在「${moJi.palaceTitle}（對沖${moJi.clashPalaceTitle}）」啟動本月防呆清單：重要訊息與金額先二次覆核，降低臨時返工。` : null,
+    `配合 ${mo.ganZhi} 月節奏，月底留出 20 分鐘覆盤本月現金流與精力分配，決定下月加減碼方向。`,
+  ].filter(Boolean);
+
+  const actions = [];
+  const used = new Set();
+  for (const item of actionCandidates) {
+    if (annualTexts.has(item.trim()) || used.has(item.trim())) continue;
+    used.add(item.trim());
+    actions.push(item);
+    if (actions.length >= 3) break;
+  }
+
+  return {
+    listIndex: mo.listIndex,
+    label: mo.label,
+    ganZhi: mo.ganZhi,
+    lifePalaceTitle: mo.lifePalaceTitle,
+    yearlyRoleTitle: mo.yearlyRoleTitle,
+    title: `農曆${mo.label}（${mo.ganZhi}）｜流月命宮：本命${mo.lifePalaceTitle}（疊流年${mo.yearlyRoleTitle}）`,
+    score: scoreEntry ? scoreEntry.score : null,
+    mutagenTiles,
+    overlapAlerts: overlapAlerts.slice(0, 3),
+    actions,
+  };
+}
+
+/**
+ * Build lightweight Daily Tactical Briefing Card data when a daily date is selected.
+ */
+export function buildDailyTacticalCard(chart, horoscope) {
+  const dy = horoscope && horoscope.activeDaily;
+  if (!dy) return null;
+
+  const dyPaths = horoscope.mutagenPaths.daily || [];
+  const dyLu = dyPaths.find((x) => x.type === '祿');
+  const dyQuan = dyPaths.find((x) => x.type === '權');
+  const dyKe = dyPaths.find((x) => x.type === '科');
+  const dyJi = dyPaths.find((x) => x.type === '忌');
+
+  const lifeTactic = DAILY_PALACE_TACTICS[dy.lifePalaceName] || DAILY_PALACE_TACTICS['命宮'];
+  const luTactic = dyLu ? DAILY_PALACE_TACTICS[dyLu.palaceName] : null;
+  const jiTactic = dyJi ? DAILY_PALACE_TACTICS[dyJi.palaceName] : null;
+
+  const doList = [];
+  const avoidList = [];
+  const addUnique = (arr, txt) => {
+    if (txt && !arr.includes(txt)) arr.push(txt);
+  };
+
+  addUnique(doList, luTactic ? `順著日祿（${dyLu.palaceTitle}）：${luTactic.doTip}` : lifeTactic.doTip);
+  addUnique(doList, lifeTactic.doTip);
+  if (doList.length < 2) {
+    addUnique(doList, '把最需專注的溝通或文件核對集中於上午完成，預留傍晚彈性緩衝。');
+  }
+
+  addUnique(avoidList, jiTactic ? `留心日忌（${dyJi.palaceTitle}）：${jiTactic.avoidTip}` : lifeTactic.avoidTip);
+  addUnique(avoidList, lifeTactic.avoidTip);
+  if (avoidList.length < 2) {
+    addUnique(avoidList, '避免在情緒波動或資訊未核實前倉促承諾重要金錢或合約事項。');
+  }
+
+  return {
+    dateStr: dy.dateStr,
+    shortMd: dy.shortMd,
+    lunarLabel: dy.lunarLabel,
+    ganZhi: dy.ganZhi,
+    lifePalaceTitle: dy.lifePalaceTitle,
+    title: `${dy.dateStr}（${dy.lunarLabel}・${dy.ganZhi}日）｜流日命宮：本命${dy.lifePalaceTitle}`,
+    tone: lifeTactic.tone,
+    focusMutagens: [dyLu, dyJi, dyQuan, dyKe].filter(Boolean).map((m) => ({
+      type: m.type,
+      label: m.label,
+      starName: m.starName,
+      palaceTitle: m.palaceTitle,
+      clashPalaceTitle: m.clashPalaceTitle,
+    })),
+    doList: doList.slice(0, 2),
+    avoidList: avoidList.slice(0, 2),
+  };
+}
+
+/**
  * Build complete narrative dataset (reused by both Web Report and PNG Summary Poster).
  */
 export function buildReportData(chart, horoscope) {
@@ -653,12 +886,18 @@ export function buildReportData(chart, horoscope) {
 
   const doItems = dedupeChecklist(doCandidates, 3);
   const avoidItems = dedupeChecklist(avoidCandidates, 3);
+  const convergenceAlerts = buildMultiMutagenConvergence(chart, horoscope);
+  const monthlyTactics = buildMonthlyTacticalCard(chart, horoscope, metrics, doItems, avoidItems);
+  const dailyTactics = buildDailyTacticalCard(chart, horoscope);
 
   return {
     radar,
     metrics,
     lifeRead,
     lifeMut,
+    convergenceAlerts,
+    monthlyTactics,
+    dailyTactics,
     coreCard: {
       badge: '第一章・命格核心畫像總論',
       headline: lifeMut && MUTAGEN_PALACE_MATRIX[lifeMut.mutagen]['命宮']
@@ -915,12 +1154,17 @@ export class ReportEngine {
     const months = this.charts.months;
     if (months && months.options) {
       const ds = months.data.datasets[0];
+      const activeMoIdx = this.horoscope && this.horoscope.selectedMonthIndex;
       if (ds && this.reportData) {
         ds.borderColor = pal.accent;
         ds.backgroundColor = pal.accentFill;
-        ds.pointBorderColor = pal.pointBorder;
         ds.pointBackgroundColor = this.reportData.metrics.monthlyScores.map((m) => (m.score >= 78 ? pal.luColor : m.score <= 60 ? pal.jiColor : pal.accent));
+        ds.pointBorderColor = this.reportData.metrics.monthlyScores.map((m) => (m.listIndex === activeMoIdx ? pal.textMain : pal.pointBorder));
+        ds.pointRadius = this.reportData.metrics.monthlyScores.map((m) => (m.listIndex === activeMoIdx ? 8 : 4));
+        ds.pointBorderWidth = this.reportData.metrics.monthlyScores.map((m) => (m.listIndex === activeMoIdx ? 3 : 1.4));
       }
+      if (!months.options.plugins) months.options.plugins = {};
+      months.options.plugins.selectedMonthHalo = { activeIndex: activeMoIdx, color: pal.accent };
       if (months.options.scales) {
         if (months.options.scales.x) months.options.scales.x.ticks.color = pal.textMuted;
         if (months.options.scales.y) {
@@ -989,22 +1233,39 @@ export class ReportEngine {
     const d = this.reportData;
     const dec = horoscope.activeDecadal;
     const yr = horoscope.activeYearly;
+    const mo = horoscope.activeMonthly;
+    const dy = horoscope.activeDaily;
     const byok = loadByokConfig();
     const currentCalendarYear = new Date().getFullYear();
     const isCurrentDecadal = currentCalendarYear >= dec.yearRange[0] && currentCalendarYear <= dec.yearRange[1];
     const decLabelPrefix = isCurrentDecadal ? '當前大限' : `${dec.ganZhi}大限（${dec.ageRange[0]}–${dec.ageRange[1]}歲）`;
     const isCurrentYear = yr.year === currentCalendarYear;
 
+    const scopeSuffix = [
+      mo ? `農曆${mo.label}（${mo.ganZhi}）` : '',
+      dy ? `${dy.shortMd} ${dy.ganZhi}流日` : '',
+    ].filter(Boolean).join(' × ');
+
     if (!this.aiFocusCustomEdited) {
-      this.aiFocus = `全面交叉總評：結合${dec.ganZhi}大限與 ${yr.year} ${yr.ganZhi}流年的事業、財務與感情關鍵策略`;
+      this.aiFocus = dy
+        ? `全面交叉總評：結合${dec.ganZhi}大限、${yr.year} ${yr.ganZhi}流年、農曆${mo ? mo.label : ''}與 ${dy.dateStr}（${dy.ganZhi}日）決策節奏`
+        : mo
+          ? `全面交叉總評：結合${dec.ganZhi}大限、${yr.year} ${yr.ganZhi}流年與農曆${mo.label}（${mo.ganZhi}）行動策略`
+          : `全面交叉總評：結合${dec.ganZhi}大限與 ${yr.year} ${yr.ganZhi}流年的事業、財務與感情關鍵策略`;
     }
 
     const byokPresets = [
-      { short: '全面交叉總評', full: `全面交叉總評：結合${dec.ganZhi}大限與 ${yr.year} ${yr.ganZhi}流年的事業、財務與感情關鍵策略` },
+      { short: '全面交叉總評', full: `全面交叉總評：結合${dec.ganZhi}大限與 ${yr.year} ${yr.ganZhi}流年${scopeSuffix ? ` × ${scopeSuffix}` : ''}的事業、財務與感情關鍵策略` },
       { short: `${yr.year} 職涯轉職決策`, full: `聚焦 ${yr.year} 年轉職、創業、升遷與職涯賽道決策` },
       { short: `${yr.year} 財務資產配置`, full: `聚焦 ${yr.year} 年財務現金流、資產配置與風險防線` },
       { short: '親密關係與合夥', full: '聚焦親密關係互動盲點與關鍵合作夥伴選擇' },
     ];
+    if (mo || dy) {
+      const quickFull = dy
+        ? `聚焦農曆${mo ? mo.label : ''}與 ${dy.dateStr}（${dy.ganZhi}日，日命${dy.lifePalaceTitle}）決策快問：今日／本月是否適合談判、簽約、轉職或重要溝通？有哪些風險須留意？`
+        : `聚焦農曆${mo.label}（${mo.ganZhi}，月命${mo.lifePalaceTitle}）決策快問：本月是否適合談判、簽約、轉職或重要溝通？該如何掌握月四化機會與避開疊宮風險？`;
+      byokPresets.unshift({ short: dy ? '本月／今日決策快問' : '本月決策快問', full: quickFull });
+    }
 
     const lifeTagsHtml = (d.lifeRead.tags || []).slice(0, 3)
       .map((t) => `<span class="px-3 py-1 rounded-full text-xs font-semibold border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary-strong)]">${escapeHtml(t)}</span>`)
@@ -1038,7 +1299,7 @@ export class ReportEngine {
             ${escapeHtml(meta.nickname)}的個人生命策略閱讀報告
           </h1>
           <p class="text-sm text-[var(--text-secondary)] leading-relaxed mb-4">
-            ${escapeHtml(meta.solarDate)}（農曆 ${escapeHtml(meta.lunarDate)}） · ${escapeHtml(meta.time)} · ${escapeHtml(meta.gender)} · ${escapeHtml(meta.fiveElementsClass)} · 所選運限：${escapeHtml(dec.ganZhi)}大限（${dec.ageRange[0]}–${dec.ageRange[1]}歲）× ${yr.year} ${escapeHtml(yr.ganZhi)}流年
+            ${escapeHtml(meta.solarDate)}（農曆 ${escapeHtml(meta.lunarDate)}） · ${escapeHtml(meta.time)} · ${escapeHtml(meta.gender)} · ${escapeHtml(meta.fiveElementsClass)} · 所選運限：${escapeHtml(dec.ganZhi)}大限（${dec.ageRange[0]}–${dec.ageRange[1]}歲）× ${yr.year} ${escapeHtml(yr.ganZhi)}流年${mo ? ` × 農曆${escapeHtml(mo.label)}（${escapeHtml(mo.ganZhi)}）` : ''}${dy ? ` × ${escapeHtml(dy.shortMd)} ${escapeHtml(dy.ganZhi)}流日（日命：${escapeHtml(dy.lifePalaceTitle)}）` : ''}
           </p>
           <div class="no-print flex flex-wrap gap-1.5 pt-3 border-t border-[var(--border-card)]">
             ${navChips.map((c) => `<a href="${c.href}" class="timeline-pill-btn !no-underline">${c.label}</a>`).join('')}
@@ -1127,6 +1388,29 @@ export class ReportEngine {
           <div class="flex flex-col gap-4">
             ${renderFourLayerCard({ ...d.horoscopeCards.overview, defaultOpenEvidence: this.allEvidenceOpen })}
 
+            ${d.convergenceAlerts && d.convergenceAlerts.length ? `
+              <aside class="convergence-card print-avoid-break" id="multi-mutagen-convergence">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <div class="text-[0.72rem] font-bold tracking-wider text-[var(--accent-primary-strong)]">焦點疊宮四化交會提醒（跨層級 >= 3 四化同落一宮）</div>
+                  <span class="text-[0.68rem] text-[var(--text-secondary)]">自動偵測多層能量交會</span>
+                </div>
+                <div class="space-y-2.5">
+                  ${d.convergenceAlerts.slice(0, 3).map((item) => `
+                    <div class="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-card)]">
+                      <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                        <span class="font-serif-tc font-bold text-sm text-[var(--text-primary)]">${escapeHtml(item.palaceTitle)}</span>
+                        <span class="text-[0.7rem] text-[var(--text-secondary)]">（${escapeHtml(item.domain)} · 沖${escapeHtml(item.clashPalaceTitle)}）</span>
+                        <div class="flex flex-wrap gap-1 ml-auto">
+                          ${item.badges.map((b) => `<span class="mutagen-pill scope-${b.scope} type-${b.type}">${escapeHtml(b.scopeLabel)}${escapeHtml(b.type)}・${escapeHtml(b.starName)}</span>`).join('')}
+                        </div>
+                      </div>
+                      <p class="text-[0.83rem] leading-relaxed text-[var(--text-primary)] m-0">${escapeHtml(item.summary)}</p>
+                    </div>
+                  `).join('')}
+                </div>
+              </aside>
+            ` : ''}
+
             <!-- Yearly Charts -->
             <div class="report-card print-avoid-break">
               <div class="grid grid-cols-1 gap-6">
@@ -1145,12 +1429,92 @@ export class ReportEngine {
                     <h3 class="font-serif-tc font-bold text-base text-[var(--text-primary)]">${yr.year} 十二農曆流月節律曲線</h3>
                     <span class="text-[0.72rem] text-[var(--accent-primary-strong)]">高峰窗口：${escapeHtml(d.metrics.topMonths.map((m) => m.label).join('、'))}</span>
                   </div>
+                  <p class="no-print text-[0.7rem] text-[var(--text-muted)] mb-2">點擊曲線上任一月份圓點，即可同步切換星盤流月並展開下方【流月戰術卡】。</p>
                   <div class="chart-canvas-wrap-sm">
                     <canvas id="chart-monthly-rhythm" aria-label="十二流月能量節律圖"></canvas>
                   </div>
                 </div>
               </div>
             </div>
+
+            ${(d.monthlyTactics || d.dailyTactics) ? `
+              <div id="tactical-horoscope-section" class="flex flex-col gap-4">
+                ${d.monthlyTactics ? `
+                  <article id="tactical-monthly-card" class="tactical-card print-avoid-break">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span class="text-[0.72rem] font-bold tracking-wider text-[var(--accent-primary-strong)]">即時流月戰術卡 · MONTHLY TACTICS</span>
+                      ${d.monthlyTactics.score !== null ? `<span class="text-[0.72rem] font-semibold px-2.5 py-0.5 rounded-full border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)] text-[var(--accent-primary-strong)] tabular-nums">本月能量指數 ${d.monthlyTactics.score} / 100</span>` : ''}
+                    </div>
+                    <h3 class="font-serif-tc font-bold text-lg text-[var(--text-primary)] mb-3.5">${escapeHtml(d.monthlyTactics.title)}</h3>
+
+                    <div class="tactical-mutagen-grid mb-3.5">
+                      ${d.monthlyTactics.mutagenTiles.map((tile) => `
+                        <div class="tactical-mutagen-tile">
+                          <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                            <span class="mutagen-pill scope-monthly type-${tile.type}">${escapeHtml(tile.title)}</span>
+                            <span class="text-[0.72rem] font-semibold text-[var(--text-primary)]">${escapeHtml(tile.starName)} → ${escapeHtml(tile.palaceTitle)}</span>
+                          </div>
+                          <div class="text-[0.69rem] text-[var(--text-muted)] mb-1">疊流月${escapeHtml(tile.roleCanonical)} · 沖${escapeHtml(tile.clashPalaceTitle)}</div>
+                          <p class="text-[0.8rem] leading-relaxed text-[var(--text-secondary)] m-0">${escapeHtml(tile.brief)}</p>
+                        </div>
+                      `).join('')}
+                    </div>
+
+                    ${d.monthlyTactics.overlapAlerts.length ? `
+                      <div class="space-y-2 mb-3.5">
+                        ${d.monthlyTactics.overlapAlerts.map((al) => `
+                          <div class="tactical-overlap-alert ${al.severity === 'positive' ? 'is-positive' : ''}">
+                            <strong>【${escapeHtml(al.kind)}】</strong>${escapeHtml(al.desc)}
+                          </div>
+                        `).join('')}
+                      </div>
+                    ` : ''}
+
+                    <div class="advice-list">
+                      <div class="text-[0.72rem] font-bold tracking-wider text-[var(--accent-primary-strong)] mb-0.5">本月具體行動建議</div>
+                      ${d.monthlyTactics.actions.map((item, idx) => `
+                        <div class="advice-item">
+                          <span class="advice-num">${idx + 1}</span>
+                          <span>${escapeHtml(item)}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </article>
+                ` : ''}
+
+                ${d.dailyTactics ? `
+                  <article id="tactical-daily-card" class="tactical-card is-daily print-avoid-break">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span class="text-[0.72rem] font-bold tracking-wider text-[var(--mutagen-ke-text)]">即時流日快報卡 · DAILY BRIEFING</span>
+                      <span class="text-[0.7rem] text-[var(--text-secondary)]">${escapeHtml(d.dailyTactics.ganZhi)}日</span>
+                    </div>
+                    <h3 class="font-serif-tc font-bold text-lg text-[var(--text-primary)] mb-2">${escapeHtml(d.dailyTactics.title)}</h3>
+                    <p class="text-[0.88rem] leading-relaxed text-[var(--text-primary)] mb-3">${escapeHtml(d.dailyTactics.tone)}</p>
+
+                    <div class="flex flex-wrap gap-1.5 mb-3.5">
+                      ${d.dailyTactics.focusMutagens.map((m) => `
+                        <span class="mutagen-pill scope-daily type-${m.type}">${escapeHtml(m.label)}：${escapeHtml(m.starName)} → ${escapeHtml(m.palaceTitle)}${m.type === '忌' ? `（沖${escapeHtml(m.clashPalaceTitle)}）` : ''}</span>
+                      `).join('')}
+                    </div>
+
+                    <div class="daily-tactics-grid">
+                      <div class="daily-tactics-box">
+                        <div class="text-[0.74rem] font-bold text-[var(--mutagen-lu-text)] mb-1.5">● 今日宜</div>
+                        <ul class="space-y-1.5 text-[0.82rem] leading-relaxed text-[var(--text-primary)] m-0 pl-4 list-disc">
+                          ${d.dailyTactics.doList.map((txt) => `<li>${escapeHtml(txt)}</li>`).join('')}
+                        </ul>
+                      </div>
+                      <div class="daily-tactics-box">
+                        <div class="text-[0.74rem] font-bold text-[var(--mutagen-ji-text)] mb-1.5">● 今日忌</div>
+                        <ul class="space-y-1.5 text-[0.82rem] leading-relaxed text-[var(--text-primary)] m-0 pl-4 list-disc">
+                          ${d.dailyTactics.avoidList.map((txt) => `<li>${escapeHtml(txt)}</li>`).join('')}
+                        </ul>
+                      </div>
+                    </div>
+                  </article>
+                ` : ''}
+              </div>
+            ` : ''}
 
             ${renderFourLayerCard({ ...d.horoscopeCards.opportunity, defaultOpenEvidence: this.allEvidenceOpen })}
             ${renderFourLayerCard({ ...d.horoscopeCards.risk, defaultOpenEvidence: this.allEvidenceOpen })}
@@ -1226,9 +1590,9 @@ export class ReportEngine {
             </summary>
 
             <div class="mt-5 pt-4 border-t border-[var(--border-card)] space-y-6">
-              <!-- Table 1: Mutagen Paths -->
+              <!-- Table 1: Mutagen Paths (dynamically appends 流月 / 流日 when selected) -->
               <div>
-                <h3 class="font-serif-tc font-bold text-sm text-[var(--accent-primary-strong)] mb-2">附表一｜本命 × ${escapeHtml(decLabelPrefix)} × ${yr.year} 流年四化飛星路徑表</h3>
+                <h3 class="font-serif-tc font-bold text-sm text-[var(--accent-primary-strong)] mb-2">附表一｜本命 × ${escapeHtml(decLabelPrefix)} × ${yr.year} 流年${mo ? ` × 流月` : ''}${dy ? ` × 流日` : ''}四化飛星路徑表</h3>
                 <div class="data-table-wrap">
                   <table class="data-table">
                     <thead><tr><th>層級</th><th>化祿（資源流入）</th><th>化權（主導推進）</th><th>化科（聲譽貴人）</th><th>化忌（防守執著）</th></tr></thead>
@@ -1237,6 +1601,8 @@ export class ReportEngine {
                         { name: `本命（${meta.yearStem}干）`, paths: horoscope.mutagenPaths.natal },
                         { name: `大限（${dec.ganZhi}）`, paths: horoscope.mutagenPaths.decadal },
                         { name: `流年（${yr.year} ${yr.ganZhi}）`, paths: horoscope.mutagenPaths.yearly },
+                        ...(mo ? [{ name: `流月（農曆${mo.label}・${mo.ganZhi}）`, paths: horoscope.mutagenPaths.monthly }] : []),
+                        ...(dy ? [{ name: `流日（${dy.shortMd}・${dy.ganZhi}）`, paths: horoscope.mutagenPaths.daily }] : []),
                       ].map((row) => `
                         <tr>
                           <td class="font-semibold whitespace-nowrap">${escapeHtml(row.name)}</td>
@@ -1307,7 +1673,7 @@ export class ReportEngine {
               <span id="byok-storage-badge" class="text-[0.7rem] px-2.5 py-1 rounded-full bg-[var(--mutagen-lu-bg)] text-[var(--mutagen-lu-text)] border border-[var(--mutagen-lu-border)]">${byok.rememberLocal ? '已勾選本機長期記憶' : '預設僅存當次分頁 sessionStorage'}</span>
             </div>
             <p class="text-sm text-[var(--text-secondary)] leading-relaxed mb-4">
-              系統已打包完整結構化盤面 JSON 與所選大限／${yr.year} 流年四化，可直連 Google Gemini API 或本機 Ollama / OpenAI 相容端點。沒有 API Key 也可直接一鍵複製完整 Prompt 貼到常用 AI 工具使用。
+              系統已打包完整結構化盤面 JSON 與所選大限／${yr.year} 流年${mo ? `／農曆${escapeHtml(mo.label)}` : ''}${dy ? `／${escapeHtml(dy.shortMd)} 流日` : ''}四化，可直連 Google Gemini API 或本機 Ollama / OpenAI 相容端點。沒有 API Key 也可直接一鍵複製完整 Prompt 貼到常用 AI 工具使用。
             </p>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
@@ -1546,7 +1912,7 @@ export class ReportEngine {
    - 【現代生活場景翻譯】
    - 【2–3 條具體行動建議】
    - 【專業命理依據（引用實際宮位、主輔星亮度、三方四正與四化飛星）】
-4. 必須進行「多宮位交叉互動推理」（例如官祿 × 財帛 × 田宅、夫妻 × 命宮、大限 × 流年四化疊加與沖宮），不要只是逐顆星條列字典解釋。
+4. 必須進行「多宮位交叉互動推理」（例如官祿 × 財帛 × 田宅、夫妻 × 命宮、大限 × 流年${this.horoscope && this.horoscope.activeMonthly ? ' × 流月' : ''}${this.horoscope && this.horoscope.activeDaily ? ' × 流日' : ''}四化疊加與沖宮），不要只是逐顆星條列字典解釋。
 
 使用者本次提問焦點：${this.aiFocus}
 
@@ -1747,12 +2113,36 @@ ${JSON.stringify(payload, null, 2)}
       });
     }
 
-    // 3. 12 Lunar Months Energy Rhythm Line Chart
+    // 3. 12 Lunar Months Energy Rhythm Line Chart (Bidirectional click + active halo)
     const monthCanvas = this.container.querySelector('#chart-monthly-rhythm');
     if (monthCanvas) {
       const mos = this.reportData.metrics.monthlyScores;
+      const activeMoIdx = this.horoscope && this.horoscope.selectedMonthIndex;
+      const selectedMonthHaloPlugin = {
+        id: 'selectedMonthHalo',
+        afterDatasetsDraw(chart, args, pluginOptions) {
+          const targetListIdx = pluginOptions && pluginOptions.activeIndex;
+          if (targetListIdx === null || targetListIdx === undefined) return;
+          const dataPos = mos.findIndex((m) => m.listIndex === targetListIdx);
+          if (dataPos < 0) return;
+          const meta = chart.getDatasetMeta(0);
+          const pt = meta && meta.data && meta.data[dataPos];
+          if (!pt) return;
+          const { ctx } = chart;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 13, 0, Math.PI * 2);
+          ctx.strokeStyle = (pluginOptions && pluginOptions.color) || pal.accent;
+          ctx.lineWidth = 2;
+          ctx.globalAlpha = 0.65;
+          ctx.stroke();
+          ctx.restore();
+        },
+      };
+
       this.charts.months = new ChartLib(monthCanvas, {
         type: 'line',
+        plugins: [selectedMonthHaloPlugin],
         data: {
           labels: mos.map((m) => m.label),
           datasets: [{
@@ -1763,23 +2153,41 @@ ${JSON.stringify(payload, null, 2)}
             borderWidth: 2.2,
             fill: true,
             tension: 0.36,
-            pointRadius: 4,
+            pointRadius: mos.map((m) => (m.listIndex === activeMoIdx ? 8 : 4)),
+            pointHoverRadius: 9,
+            pointHitRadius: 16,
             pointBackgroundColor: mos.map((m) => (m.score >= 78 ? pal.luColor : m.score <= 60 ? pal.jiColor : pal.accent)),
-            pointBorderColor: pal.pointBorder,
-            pointBorderWidth: 1.4,
+            pointBorderColor: mos.map((m) => (m.listIndex === activeMoIdx ? pal.textMain : pal.pointBorder)),
+            pointBorderWidth: mos.map((m) => (m.listIndex === activeMoIdx ? 3 : 1.4)),
           }],
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           animation: pal.forPrint ? false : undefined,
+          onHover: (event, elements) => {
+            if (event && event.native && event.native.target) {
+              event.native.target.style.cursor = elements && elements.length ? 'pointer' : 'default';
+            }
+          },
+          onClick: (event, elements) => {
+            if (!elements || !elements.length) return;
+            const dataIdx = elements[0].index;
+            const picked = mos[dataIdx];
+            if (picked && this.cb.onSelectMonth) {
+              // Defer rerender past Chart.js internal event dispatch to avoid destroying active instance mid-handler
+              const targetIdx = picked.listIndex;
+              setTimeout(() => this.cb.onSelectMonth(targetIdx), 0);
+            }
+          },
           plugins: {
             legend: { display: false },
+            selectedMonthHalo: { activeIndex: activeMoIdx, color: pal.accent },
             tooltip: {
               callbacks: {
                 afterLabel: (ctx) => {
                   const m = mos[ctx.dataIndex];
-                  return `流月命宮：${m.palaceTitle}（${m.ganZhi}）`;
+                  return `流月命宮：${m.palaceTitle}（${m.ganZhi}）· 點擊查看戰術卡`;
                 },
               },
             },

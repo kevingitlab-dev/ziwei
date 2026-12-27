@@ -254,6 +254,18 @@ export function lunarToSolar({ lunarYear, lunarMonth, lunarDay, isLeap = false }
 }
 
 /**
+ * Format a Date object into local YYYY-MM-DD (avoids UTC drift in early morning hours).
+ * @param {Date} now
+ * @returns {string}
+ */
+export function getLocalTodayDateStr(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
  * Format lunar profile date cleanly in Traditional Chinese.
  */
 export function formatLunarDateLabel(dateStr, isLeapMonth = false) {
@@ -824,15 +836,40 @@ export function resolveHoroscope(chart, options = {}) {
 
   const mode = options.mode === 'natal' ? 'natal' : 'horoscope';
   const currentCalendarYear = new Date().getFullYear();
+  const selectedDailyDate = options.selectedDailyDate ? padDateString(options.selectedDailyDate) : null;
+  const shouldSyncFromDaily = Boolean(
+    selectedDailyDate &&
+    (options.syncFromDaily === true || options.selectedMonthIndex === undefined || options.selectedMonthIndex === null),
+  );
+
+  let dailyLunar = null;
+  let dailyRawHoroscope = null;
+  if (selectedDailyDate) {
+    dailyLunar = solarToLunar(selectedDailyDate);
+    dailyRawHoroscope = astrolabe.horoscope(selectedDailyDate, chart.meta.timeIndex);
+  }
 
   // Determine active decadal step index (0..11)
+  let targetYearForDecadal = shouldSyncFromDaily && dailyLunar
+    ? dailyLunar.lunarYear
+    : (Number(options.selectedYear) || currentCalendarYear);
   let decadalStepIndex = Number.isInteger(options.decadalStepIndex) ? options.decadalStepIndex : -1;
-  if (decadalStepIndex < 0 || decadalStepIndex >= chart.decadals.length) {
-    const targetYear = Number(options.selectedYear) || currentCalendarYear;
+  if (shouldSyncFromDaily || decadalStepIndex < 0 || decadalStepIndex >= chart.decadals.length) {
     const found = chart.decadals.find(
-      (d) => targetYear >= d.yearRange[0] && targetYear <= d.yearRange[1],
+      (d) => targetYearForDecadal >= d.yearRange[0] && targetYearForDecadal <= d.yearRange[1],
     );
-    decadalStepIndex = found ? found.stepIndex : Math.min(3, chart.decadals.length - 1);
+    if (found) {
+      decadalStepIndex = found.stepIndex;
+    } else if (dailyRawHoroscope && dailyRawHoroscope.decadal) {
+      const idxMatch = chart.decadals.find((d) => d.index === dailyRawHoroscope.decadal.index);
+      decadalStepIndex = idxMatch ? idxMatch.stepIndex : (targetYearForDecadal < chart.decadals[0].yearRange[0] ? 0 : chart.decadals.length - 1);
+    } else {
+      decadalStepIndex = targetYearForDecadal < chart.decadals[0].yearRange[0]
+        ? 0
+        : (targetYearForDecadal > chart.decadals[chart.decadals.length - 1].yearRange[1]
+            ? chart.decadals.length - 1
+            : Math.min(3, chart.decadals.length - 1));
+    }
   }
   const activeDecadal = chart.decadals[decadalStepIndex] || chart.decadals[0];
 
@@ -851,8 +888,10 @@ export function resolveHoroscope(chart, options = {}) {
     lifePalaceTitle: chart.palaces[y.index] ? chart.palaces[y.index].title : '',
   }));
 
-  // Determine active year within this decadal
-  let selectedYear = Number(options.selectedYear) || currentCalendarYear;
+  // Determine active year within this decadal (synced to lunarYear when daily date is selected)
+  let selectedYear = shouldSyncFromDaily && dailyLunar
+    ? dailyLunar.lunarYear
+    : (Number(options.selectedYear) || currentCalendarYear);
   let activeYearly = yearlyList.find((y) => y.year === selectedYear);
   if (!activeYearly) {
     activeYearly = yearlyList.find((y) => y.year === currentCalendarYear) || yearlyList[0];
@@ -860,52 +899,87 @@ export function resolveHoroscope(chart, options = {}) {
   }
 
   // Fetch 12 (or 13 incl. leap) lunar months for selectedYear
-  const monthlyList = (astrolabe.monthlyList(selectedYear) || []).map((m, listIndex) => ({
-    listIndex,
-    index: m.index,
-    month: m.month,
-    isLeapMonth: Boolean(m.isLeapMonth),
-    part: m.part || 'normal',
-    dayRange: Array.isArray(m.dayRange) ? [...m.dayRange] : [1, 30],
-    label: `${m.isLeapMonth ? '閏' : ''}${['', '正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'][m.month] || m.month}月${m.part === 'first' ? '上' : m.part === 'second' ? '下' : ''}`,
-    heavenlyStem: m.heavenlyStem,
-    earthlyBranch: m.earthlyBranch,
-    ganZhi: `${m.heavenlyStem}${m.earthlyBranch}`,
-    palaceNames: (m.palaceNames || []).map(toCanonicalPalace),
-    mutagen: [...(m.mutagen || [])],
-    stars: m.stars || [],
-    lifePalaceTitle: chart.palaces[m.index] ? chart.palaces[m.index].title : '',
-  }));
+  const monthlyList = (astrolabe.monthlyList(selectedYear) || []).map((m, listIndex) => {
+    const lifePalace = chart.palaces[m.index];
+    const yearlyRoleCanonical = activeYearly && activeYearly.palaceNames ? activeYearly.palaceNames[m.index] : '';
+    return {
+      listIndex,
+      index: m.index,
+      month: m.month,
+      isLeapMonth: Boolean(m.isLeapMonth),
+      part: m.part || 'normal',
+      dayRange: Array.isArray(m.dayRange) ? [...m.dayRange] : [1, 30],
+      label: `${m.isLeapMonth ? '閏' : ''}${['', '正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'][m.month] || m.month}月${m.part === 'first' ? '上' : m.part === 'second' ? '下' : ''}`,
+      heavenlyStem: m.heavenlyStem,
+      earthlyBranch: m.earthlyBranch,
+      ganZhi: `${m.heavenlyStem}${m.earthlyBranch}`,
+      palaceNames: (m.palaceNames || []).map(toCanonicalPalace),
+      mutagen: [...(m.mutagen || [])],
+      stars: m.stars || [],
+      lifePalaceName: lifePalace ? lifePalace.name : '',
+      lifePalaceTitle: lifePalace ? lifePalace.title : '',
+      yearlyRoleCanonical,
+      yearlyRoleTitle: yearlyRoleCanonical ? formatPalaceTitle(yearlyRoleCanonical) : '',
+    };
+  });
 
-  const selectedMonthIndex =
+  // Resolve selectedMonthIndex (single-source-of-truth reverse lookup from dailyLunar when synced)
+  let selectedMonthIndex = null;
+  if (shouldSyncFromDaily && dailyLunar) {
+    let matched = monthlyList.findIndex(
+      (m) => m.month === dailyLunar.lunarMonth
+        && Boolean(m.isLeapMonth) === Boolean(dailyLunar.isLeap)
+        && dailyLunar.lunarDay >= m.dayRange[0]
+        && dailyLunar.lunarDay <= m.dayRange[1],
+    );
+    if (matched < 0) {
+      matched = monthlyList.findIndex(
+        (m) => m.month === dailyLunar.lunarMonth && Boolean(m.isLeapMonth) === Boolean(dailyLunar.isLeap),
+      );
+    }
+    if (matched >= 0) selectedMonthIndex = matched;
+  } else if (
     Number.isInteger(options.selectedMonthIndex) &&
     options.selectedMonthIndex >= 0 &&
     options.selectedMonthIndex < monthlyList.length
-      ? options.selectedMonthIndex
-      : null;
+  ) {
+    selectedMonthIndex = options.selectedMonthIndex;
+  }
   const activeMonthly = selectedMonthIndex !== null ? monthlyList[selectedMonthIndex] : null;
 
   // Use mid-year anchor date when no specific daily date is selected to avoid lunar-year slip
-  const selectedDailyDate = options.selectedDailyDate ? padDateString(options.selectedDailyDate) : null;
-  const anchorSolarDate = selectedDailyDate || `${selectedYear}-06-15`;
-  const rawHoroscope = astrolabe.horoscope(anchorSolarDate, chart.meta.timeIndex);
+  const rawHoroscope = dailyRawHoroscope || astrolabe.horoscope(`${selectedYear}-06-15`, chart.meta.timeIndex);
   const yearlyDecStar = (rawHoroscope.yearly && rawHoroscope.yearly.yearlyDecStar) || {
     suiqian12: chart.palaces.map((p) => p.suiqian12),
     jiangqian12: chart.palaces.map((p) => p.jiangqian12),
   };
 
-  const activeDaily = selectedDailyDate && rawHoroscope.daily
-    ? {
-        dateStr: selectedDailyDate,
-        lunarDate: rawHoroscope.lunarDate,
-        index: rawHoroscope.daily.index,
-        heavenlyStem: rawHoroscope.daily.heavenlyStem,
-        earthlyBranch: rawHoroscope.daily.earthlyBranch,
-        ganZhi: `${rawHoroscope.daily.heavenlyStem}${rawHoroscope.daily.earthlyBranch}`,
-        palaceNames: (rawHoroscope.daily.palaceNames || []).map(toCanonicalPalace),
-        mutagen: [...(rawHoroscope.daily.mutagen || [])],
-      }
-    : null;
+  let activeDaily = null;
+  if (selectedDailyDate && rawHoroscope.daily && dailyLunar) {
+    const dParts = selectedDailyDate.split('-');
+    const shortMd = dParts.length === 3 ? `${dParts[1]}/${dParts[2]}` : selectedDailyDate;
+    const lunarLabel = `農曆${dailyLunar.isLeap ? '閏' : ''}${LUNAR_MONTH_NAMES[dailyLunar.lunarMonth] || dailyLunar.lunarMonth}月${LUNAR_DAY_NAMES[dailyLunar.lunarDay] || dailyLunar.lunarDay}日`;
+    const dLifePalace = chart.palaces[rawHoroscope.daily.index];
+    activeDaily = {
+      dateStr: selectedDailyDate,
+      shortMd,
+      lunarDate: rawHoroscope.lunarDate,
+      lunarYear: dailyLunar.lunarYear,
+      lunarMonth: dailyLunar.lunarMonth,
+      lunarDay: dailyLunar.lunarDay,
+      isLeapMonth: Boolean(dailyLunar.isLeap),
+      lunarLabel,
+      index: rawHoroscope.daily.index,
+      lifePalaceIndex: rawHoroscope.daily.index,
+      lifePalaceName: dLifePalace ? dLifePalace.name : '',
+      lifePalaceTitle: dLifePalace ? dLifePalace.title : '',
+      heavenlyStem: rawHoroscope.daily.heavenlyStem,
+      earthlyBranch: rawHoroscope.daily.earthlyBranch,
+      ganZhi: `${rawHoroscope.daily.heavenlyStem}${rawHoroscope.daily.earthlyBranch}`,
+      palaceNames: (rawHoroscope.daily.palaceNames || []).map(toCanonicalPalace),
+      mutagen: [...(rawHoroscope.daily.mutagen || [])],
+    };
+  }
 
   // Reconcile mutagen stars with active sect configuration (ensures sect consistency across scopes)
   const sectId = chart.meta.profile.sect || 'default';
@@ -1270,10 +1344,22 @@ export function buildAIExportPayload(chart, horoscope) {
       },
       monthly: horoscope.activeMonthly
         ? {
-            label: horoscope.activeMonthly.label,
+            label: `農曆${horoscope.activeMonthly.label}`,
             ganZhi: horoscope.activeMonthly.ganZhi,
             natalPalace: horoscope.activeMonthly.lifePalaceTitle,
-            mutagens: horoscope.mutagenPaths.monthly.map((m) => `${m.label}:${m.starName}->${m.palaceTitle}(${m.roleName})`),
+            stackedYearlyPalace: horoscope.activeMonthly.yearlyRoleTitle || null,
+            palaceRoles: chart.palaces.map((p, i) => `${p.title}:${formatPalaceTitle(horoscope.activeMonthly.palaceNames[i])}`),
+            mutagens: horoscope.mutagenPaths.monthly.map((m) => `${m.label}:${m.starName}->${m.palaceTitle}(${m.roleName}・沖${m.clashPalaceTitle})`),
+          }
+        : null,
+      daily: horoscope.activeDaily
+        ? {
+            solarDate: horoscope.activeDaily.dateStr,
+            lunarDate: horoscope.activeDaily.lunarLabel,
+            ganZhi: horoscope.activeDaily.ganZhi,
+            natalPalace: horoscope.activeDaily.lifePalaceTitle,
+            palaceRoles: chart.palaces.map((p, i) => `${p.title}:${formatPalaceTitle(horoscope.activeDaily.palaceNames[i])}`),
+            mutagens: horoscope.mutagenPaths.daily.map((m) => `${m.label}:${m.starName}->${m.palaceTitle}(${m.roleName}・沖${m.clashPalaceTitle})`),
           }
         : null,
     },
