@@ -172,13 +172,48 @@ export const LUNAR_DAY_NAMES = [
   '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十',
 ];
 
+const CHINESE_DIGITS = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+/**
+ * Format a traditional Chinese lunar date string strictly from iztro rawDates.lunarDate.
+ * Guarantees the 「月」 character is always present and prevents simplified 闰/腊 characters.
+ * Also repairs malformed fallback strings like 「一九八九年八十七」 -> 「一九八九年八月十七」.
+ * @param {object|null} rawLunar
+ * @param {string} fallbackStr
+ * @returns {string}
+ */
+export function formatTraditionalLunarDate(rawLunar, fallbackStr = '') {
+  if (
+    rawLunar
+    && Number.isInteger(rawLunar.lunarYear)
+    && Number.isInteger(rawLunar.lunarMonth)
+    && Number.isInteger(rawLunar.lunarDay)
+  ) {
+    const yearZh = String(rawLunar.lunarYear)
+      .split('')
+      .map((ch) => CHINESE_DIGITS[Number(ch)] ?? ch)
+      .join('');
+    const leapPrefix = rawLunar.isLeap ? '閏' : '';
+    const monthName = LUNAR_MONTH_NAMES[rawLunar.lunarMonth] || String(rawLunar.lunarMonth);
+    const dayName = LUNAR_DAY_NAMES[rawLunar.lunarDay] || String(rawLunar.lunarDay);
+    return `${yearZh}年${leapPrefix}${monthName}月${dayName}`;
+  }
+  const normalized = String(fallbackStr || '')
+    .replace(/闰/g, '閏')
+    .replace(/腊/g, '臘')
+    .replace(/年(閏)?(正|二|三|四|五|六|七|八|九|十|十一|十二|臘)(?!月)(初|十|廿|二|三)/, '年$1$2月$3');
+  return normalized;
+}
+
 /**
  * Convert a solar YYYY-MM-DD string to lunar { lunarYear, lunarMonth, lunarDay, isLeap } via iztro.
+ * Passing timeIndex = 12 (晚子時 23:00–23:59) automatically returns the rolled-over lunar date.
  */
-export function solarToLunar(solarDateStr) {
+export function solarToLunar(solarDateStr, timeIndex = 6) {
   const { astro } = getIztro();
   const normalized = padDateString(solarDateStr);
-  const res = astro.bySolar(normalized, 6, '男', true, 'zh-TW');
+  const tIdx = Math.max(0, Math.min(12, Number(timeIndex) || 0));
+  const res = astro.bySolar(normalized, tIdx, '男', true, 'zh-TW');
   const ld = res.rawDates && res.rawDates.lunarDate;
   if (!ld) throw new Error('無法換算農曆日期');
   return {
@@ -186,6 +221,56 @@ export function solarToLunar(solarDateStr) {
     lunarMonth: ld.lunarMonth,
     lunarDay: ld.lunarDay,
     isLeap: Boolean(ld.isLeap),
+  };
+}
+
+/**
+ * Preview calendar conversion including late-Rat (23:00–23:59) automatic next-day rollover.
+ */
+export function previewCalendarConversion({
+  calendarType = 'solar',
+  dateStr = '1989-09-16',
+  lunarYear = 1989,
+  lunarMonth = 8,
+  lunarDay = 17,
+  isLeap = false,
+  timeIndex = 6,
+  fixLeap = true,
+} = {}) {
+  const { astro } = getIztro();
+  const tIdx = Math.max(0, Math.min(12, Number(timeIndex) || 0));
+  const isLateRatRollover = tIdx === 12;
+
+  if (calendarType === 'lunar') {
+    const baseSolar = lunarToSolar({ lunarYear, lunarMonth, lunarDay, isLeap });
+    const res = astro.byLunar(
+      `${lunarYear}-${lunarMonth}-${baseSolar.clampedDay}`,
+      tIdx,
+      '男',
+      Boolean(isLeap),
+      fixLeap !== false,
+      'zh-TW',
+    );
+    const ld = res.rawDates && res.rawDates.lunarDate;
+    return {
+      calendarType: 'lunar',
+      isLateRatRollover,
+      solarDateStr: baseSolar.solarDateStr,
+      maxDays: baseSolar.maxDays,
+      lunarLabel: ld ? formatLunarDateLabel(`${ld.lunarYear}-${ld.lunarMonth}-${ld.lunarDay}`, ld.isLeap) : '',
+      traditionalLunarStr: formatTraditionalLunarDate(ld, res.lunarDate),
+    };
+  }
+
+  const normalized = padDateString(dateStr);
+  const res = astro.bySolar(normalized, tIdx, '男', fixLeap !== false, 'zh-TW');
+  const ld = res.rawDates && res.rawDates.lunarDate;
+  return {
+    calendarType: 'solar',
+    isLateRatRollover,
+    solarDateStr: normalized,
+    lunarLabel: ld ? formatLunarDateLabel(`${ld.lunarYear}-${ld.lunarMonth}-${ld.lunarDay}`, ld.isLeap) : '',
+    traditionalLunarStr: formatTraditionalLunarDate(ld, res.lunarDate),
   };
 }
 
@@ -755,7 +840,7 @@ export function generateChart(profileInput = {}) {
       nickname: profile.nickname || '命主',
       gender: profile.gender,
       solarDate: padDateString(astrolabe.solarDate),
-      lunarDate: astrolabe.lunarDate,
+      lunarDate: formatTraditionalLunarDate(astrolabe.rawDates?.lunarDate, astrolabe.lunarDate),
       chineseDate,
       fourPillars,
       yearStem: fourPillars[0] ? fourPillars[0].charAt(0) : '',

@@ -1287,10 +1287,10 @@ export class ReportEngine {
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span class="report-chapter-num">PERSONAL STRATEGY ASTROLOGY REPORT</span>
             <div class="no-print flex flex-wrap items-center gap-1.5">
-              <button type="button" id="btn-masthead-copy-ai" class="btn-primary rounded-full px-3 py-1 text-[0.73rem] font-medium cursor-pointer" title="無須 API Key，一鍵複製完整顧問 Prompt 與結構化盤面 JSON">
+              <button type="button" id="btn-masthead-copy-ai" class="btn-primary rounded-full px-3 py-1 text-[0.73rem] font-medium cursor-pointer" title="無須 API Key，一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製 AI 解盤指令與盤面 JSON">
                 複製 AI 解盤指令
               </button>
-              <button type="button" id="btn-toggle-all-evidence" class="btn-ghost rounded-full px-3 py-1 text-[0.73rem] font-medium cursor-pointer">
+              <button type="button" id="btn-toggle-all-evidence" class="btn-ghost rounded-full px-3 py-1 text-[0.73rem] font-medium cursor-pointer" aria-label="${this.allEvidenceOpen ? '收合全部專業命理依據' : '展開全部專業命理依據'}">
                 ${this.allEvidenceOpen ? '收合全部命理依據' : '展開全部命理依據'}
               </button>
             </div>
@@ -1391,7 +1391,7 @@ export class ReportEngine {
             ${d.convergenceAlerts && d.convergenceAlerts.length ? `
               <aside class="convergence-card print-avoid-break" id="multi-mutagen-convergence">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <div class="text-[0.72rem] font-bold tracking-wider text-[var(--accent-primary-strong)]">焦點疊宮四化交會提醒（跨層級 >= 3 四化同落一宮）</div>
+                  <div class="text-[0.72rem] font-bold tracking-wider text-[var(--accent-primary-strong)]">焦點疊宮四化交會提醒（跨層級 3 個以上四化同落一宮）</div>
                   <span class="text-[0.68rem] text-[var(--text-secondary)]">自動偵測多層能量交會</span>
                 </div>
                 <div class="space-y-2.5">
@@ -1692,7 +1692,7 @@ export class ReportEngine {
                 <label class="field-label" for="byok-endpoint">相容 API 端點 URL</label>
                 <div class="flex flex-wrap sm:flex-nowrap gap-2">
                   <input id="byok-endpoint" type="url" class="field-input" value="${escapeHtml(byok.endpoint || 'http://localhost:11434/v1/chat/completions')}" placeholder="http://localhost:11434/v1/chat/completions" />
-                  <button type="button" id="btn-byok-test" class="btn-ghost rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap cursor-pointer">測試連線</button>
+                  <button type="button" id="btn-byok-test" class="btn-ghost rounded-lg px-3.5 py-2 text-xs font-medium whitespace-nowrap cursor-pointer" aria-label="測試本機 Ollama 端點連線">測試連線</button>
                 </div>
                 <div id="byok-test-status" class="text-xs text-[var(--text-secondary)] ${this.aiTestStatus ? '' : 'hidden'}">${escapeHtml(this.aiTestStatus)}</div>
                 <div class="p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-card)] text-[0.74rem] text-[var(--text-secondary)] leading-relaxed">
@@ -1700,7 +1700,7 @@ export class ReportEngine {
                   <p class="m-0 mb-1.5">若從 HTTPS 網站（如 GitHub Pages）連線本機 Ollama，需先設定允許來源環境變數後重啟 Ollama：</p>
                   <div class="flex flex-wrap items-center gap-2">
                     <code class="px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-card)] text-[var(--accent-primary-strong)] text-[0.7rem] break-all">OLLAMA_ORIGINS="https://kevingitlab-dev.github.io,http://localhost:8765"</code>
-                    <button type="button" id="btn-copy-ollama-cmd" class="btn-ghost rounded-lg px-2 py-1 text-[0.68rem] cursor-pointer">複製指令</button>
+                    <button type="button" id="btn-copy-ollama-cmd" class="btn-ghost rounded-lg px-2 py-1 text-[0.68rem] cursor-pointer" aria-label="複製 Ollama CORS 設定指令">複製指令</button>
                   </div>
                 </div>
               </div>
@@ -1708,7 +1708,7 @@ export class ReportEngine {
                 <label class="field-label" for="byok-apikey">API Key（本機 Ollama 可留空）</label>
                 <div class="flex gap-2">
                   <input id="byok-apikey" type="password" class="field-input" value="${escapeHtml(byok.apiKey || '')}" placeholder="貼上您的 API Key..." autocomplete="off" />
-                  <button type="button" id="btn-byok-clear" class="btn-ghost rounded-lg px-3 py-2 text-xs whitespace-nowrap cursor-pointer">清除金鑰</button>
+                  <button type="button" id="btn-byok-clear" class="btn-ghost rounded-lg px-3 py-2 text-xs whitespace-nowrap cursor-pointer" aria-label="清除儲存的 API Key">清除金鑰</button>
                 </div>
                 <label class="inline-flex items-center gap-2 text-[0.72rem] text-[var(--text-secondary)] mt-2 cursor-pointer">
                   <input id="byok-remember-local" type="checkbox" ${byok.rememberLocal ? 'checked' : ''} class="accent-[var(--accent-primary)] w-3.5 h-3.5" />
@@ -1720,16 +1720,16 @@ export class ReportEngine {
             <div class="mb-3">
               <label class="field-label" for="byok-focus">交叉深析提問焦點</label>
               <div class="flex flex-wrap gap-1.5 mb-2">
-                ${byokPresets.map((p) => `<button type="button" class="timeline-pill-btn" data-byok-preset="${escapeHtml(p.full)}" title="${escapeHtml(p.full)}">${escapeHtml(p.short)}</button>`).join('')}
+                ${byokPresets.map((p) => `<button type="button" class="timeline-pill-btn" data-byok-preset="${escapeHtml(p.full)}" title="${escapeHtml(p.full)}" aria-label="套用提問焦點：${escapeHtml(p.short)}">${escapeHtml(p.short)}</button>`).join('')}
               </div>
               <textarea id="byok-focus" rows="2" class="field-input">${escapeHtml(this.aiFocus)}</textarea>
             </div>
 
             <div class="flex flex-wrap gap-2">
-              <button type="button" id="btn-byok-run" class="btn-primary rounded-xl px-4 py-2.5 text-sm cursor-pointer ${this.aiLoading ? 'opacity-70 pointer-events-none' : ''}">
+              <button type="button" id="btn-byok-run" class="btn-primary rounded-xl px-4 py-2.5 text-sm cursor-pointer ${this.aiLoading ? 'opacity-70 pointer-events-none' : ''}" aria-label="啟動 AI 交叉深析">
                 ${this.aiLoading ? 'AI 深度交叉解析中…' : '啟動 AI 交叉深析'}
               </button>
-              <button type="button" id="btn-byok-copy" class="btn-ghost rounded-xl px-4 py-2.5 text-sm cursor-pointer">
+              <button type="button" id="btn-byok-copy" class="btn-ghost rounded-xl px-4 py-2.5 text-sm cursor-pointer" aria-label="複製完整 Prompt 與盤面 JSON">
                 複製完整 Prompt 與盤面 JSON
               </button>
             </div>

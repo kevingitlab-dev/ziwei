@@ -231,8 +231,13 @@ export class ChartUI {
       if (overlay.dailyRole) roleChips.push(`<span class="role-chip scope-daily" title="流日${overlay.dailyCanonical}">${overlay.dailyRole}</span>`);
     }
 
+    const oppTitle = escapeHtml(this.chart.palaces[palace.oppositeIndex].title);
+    const oppShort = escapeHtml(this.chart.palaces[palace.oppositeIndex].name);
     const majorHtml = palace.isEmptyMajor
-      ? `<div class="empty-palace-label">空宮 · 借${escapeHtml(this.chart.palaces[palace.oppositeIndex].title)}</div>
+      ? `<div class="empty-palace-label" tabindex="0" data-astro-tip="空宮借星：本宮無正曜主星，借入對宮（${oppTitle}）主星約 70–84% 能量參考，代表環境適應力與可塑性高。" aria-label="空宮借對宮${oppTitle}主星">
+           <span class="seal-badge !text-[0.52rem] !px-1 !py-[1px]">借</span>
+           <span>借${oppShort}</span>
+         </div>
          <div class="major-stars-row">
            ${palace.borrowedMajorStars.map((s) => this._renderMajorStarItem(s, true)).join('')}
          </div>`
@@ -245,7 +250,9 @@ export class ChartUI {
       ? `<div class="mutagen-row">
            ${mutagenBadges.map((b) => {
              const shortMeaning = MUTAGEN_SHORT_MEANING[b.type] || '';
-             return `<span class="mutagen-pill scope-${b.scope} type-${b.type}" title="${escapeHtml(b.starName)} ${escapeHtml(b.label)}：${escapeHtml(shortMeaning)}">${escapeHtml(b.label)}</span>`;
+             const scopeWord = b.scope === 'origin' ? '本命' : b.scope === 'decadal' ? '大限' : b.scope === 'yearly' ? '流年' : b.scope === 'monthly' ? '流月' : '流日';
+             const tipText = `${scopeWord}四化「${b.starName}${b.label}」：${shortMeaning}`;
+             return `<span class="mutagen-pill scope-${b.scope} type-${b.type}" tabindex="0" data-astro-tip="${escapeHtml(tipText)}" aria-label="${escapeHtml(tipText)}">${escapeHtml(b.label)}</span>`;
            }).join('')}
          </div>`
       : '';
@@ -267,8 +274,14 @@ export class ChartUI {
     const isBeipai = this.chart && this.chart.meta.sectInfo && this.chart.meta.sectInfo.id === 'beipai';
     const selfMutHtml = ((palace.selfMutagens && palace.selfMutagens.length) || (palace.inwardMutagens && palace.inwardMutagens.length))
       ? `<div class="self-mutagen-row ${isBeipai ? '' : 'pro-only-layer'}">
-           ${(palace.selfMutagens || []).map((m) => `<span class="self-mutagen-chip is-outward" title="離心自化${m.type}（${m.starName}）">↑自${m.type}</span>`).join('')}
-           ${(palace.inwardMutagens || []).map((m) => `<span class="self-mutagen-chip is-inward" title="對宮向心化${m.type}（${m.starName}）">↓向${m.type}</span>`).join('')}
+           ${(palace.selfMutagens || []).map((m) => {
+             const tip = `離心自化${m.type}（${m.starName}）：本宮天干飛化回本宮星曜，代表此處能量較外放、變動快或容易自行消耗。`;
+             return `<span class="self-mutagen-chip is-outward" tabindex="0" data-astro-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">↑自${m.type}</span>`;
+           }).join('')}
+           ${(palace.inwardMutagens || []).map((m) => {
+             const tip = `向心四化${m.type}（${m.starName}）：對宮飛化射入本宮，代表外部互動會主動把此類能量牽引進來。`;
+             return `<span class="self-mutagen-chip is-inward" tabindex="0" data-astro-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">↓向${m.type}</span>`;
+           }).join('')}
          </div>`
       : '';
 
@@ -298,8 +311,8 @@ export class ChartUI {
           <div class="palace-header">
             <div class="palace-title-wrap">
               <span class="palace-name">${escapeHtml(palace.name === '命宮' ? '命宮' : palace.name)}</span>
-              ${palace.isBodyPalace ? '<span class="seal-badge" title="身宮所在">身</span>' : ''}
-              ${palace.isOriginalPalace ? `<span class="seal-badge" title="來因宮（生年天干所在宮位）">${origBadgeText}</span>` : ''}
+              ${palace.isBodyPalace ? '<span class="seal-badge" tabindex="0" data-astro-tip="身宮：代表三十歲後行動重心與後天努力方向最集中的宮位。" aria-label="身宮所在">身</span>' : ''}
+              ${palace.isOriginalPalace ? `<span class="seal-badge" tabindex="0" data-astro-tip="來因宮：出生年天干所在的宮位，常被視為一生核心課題與緣分起點。" aria-label="來因宮所在">${origBadgeText}</span>` : ''}
               <span class="palace-relation-tag hidden" data-role="rel-tag"></span>
             </div>
             <div class="role-chip-row ${isMultiLayerRoles ? 'is-multi-layer' : ''}">${roleChips.join('')}</div>
@@ -437,8 +450,8 @@ export class ChartUI {
 
           <div class="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-[var(--border-card)]">
             <div class="flex flex-wrap gap-1.5 text-[0.66rem]">
-              <button type="button" class="px-1.5 py-0.5 rounded border border-[var(--mutagen-quan-border)] bg-[var(--mutagen-quan-bg)] text-[var(--mutagen-quan-text)] cursor-pointer hover:brightness-110" data-jump-palace="${opp.index}">對宮 ${escapeHtml(opp.title)}</button>
-              ${triads.map((t) => `<button type="button" class="px-1.5 py-0.5 rounded border border-[var(--mutagen-ke-border)] bg-[var(--mutagen-ke-bg)] text-[var(--mutagen-ke-text)] cursor-pointer hover:brightness-110" data-jump-palace="${t.index}">三合 ${escapeHtml(t.title)}</button>`).join('')}
+              <button type="button" class="px-1.5 py-0.5 rounded border border-[var(--mutagen-quan-border)] bg-[var(--mutagen-quan-bg)] text-[var(--mutagen-quan-text)] cursor-pointer hover:brightness-110" data-jump-palace="${opp.index}" aria-label="跳轉檢視對宮${escapeHtml(opp.title)}">對宮 ${escapeHtml(opp.title)}</button>
+              ${triads.map((t) => `<button type="button" class="px-1.5 py-0.5 rounded border border-[var(--mutagen-ke-border)] bg-[var(--mutagen-ke-bg)] text-[var(--mutagen-ke-text)] cursor-pointer hover:brightness-110" data-jump-palace="${t.index}" aria-label="跳轉檢視三合${escapeHtml(t.title)}">三合 ${escapeHtml(t.title)}</button>`).join('')}
             </div>
             <a href="${reportJump.target}" class="no-print text-[0.68rem] font-semibold text-[var(--accent-primary-strong)] hover:underline whitespace-nowrap" data-report-jump="${reportJump.target}">${escapeHtml(reportJump.label)} →</a>
           </div>
@@ -671,7 +684,7 @@ export class ChartUI {
       const active = !isNatal && d.stepIndex === h.decadalStepIndex;
       const isCurrentEra = currentYear >= d.yearRange[0] && currentYear <= d.yearRange[1];
       return `
-        <button type="button" class="timeline-decadal-btn ${active ? 'is-active' : ''}" data-decadal-step="${d.stepIndex}">
+        <button type="button" class="timeline-decadal-btn ${active ? 'is-active' : ''}" data-decadal-step="${d.stepIndex}" aria-label="切換至 ${d.ageRange[0]} 至 ${d.ageRange[1]} 歲 ${escapeHtml(d.ganZhi)}大限 ${escapeHtml(d.palaceTitle)}">
           <span class="text-[0.68rem] font-semibold opacity-80">${d.ageRange[0]}–${d.ageRange[1]} 歲${isCurrentEra ? ' · 當前' : ''}</span>
           <span class="font-serif-tc font-bold text-sm mt-0.5">${escapeHtml(d.ganZhi)}限</span>
           <span class="text-[0.66rem] opacity-75 mt-0.5">${escapeHtml(d.palaceTitle)}</span>
@@ -682,7 +695,7 @@ export class ChartUI {
     const yearlyHtml = h.yearlyList.map((y) => {
       const active = !isNatal && y.year === h.selectedYear;
       return `
-        <button type="button" class="timeline-pill-btn ${active ? 'is-active' : ''}" data-year="${y.year}" title="${y.year} ${y.ganZhi}年（流命在${y.lifePalaceTitle}）">
+        <button type="button" class="timeline-pill-btn ${active ? 'is-active' : ''}" data-year="${y.year}" title="${y.year} ${y.ganZhi}年（流命在${y.lifePalaceTitle}）" aria-label="切換至 ${y.year} ${escapeHtml(y.ganZhi)}流年">
           ${y.year} ${escapeHtml(y.ganZhi)} <span class="opacity-75 text-[0.68rem]">${y.age}歲</span>
         </button>
       `;
@@ -691,7 +704,7 @@ export class ChartUI {
     const monthlyHtml = h.monthlyList.map((m) => {
       const active = !isNatal && h.selectedMonthIndex === m.listIndex;
       return `
-        <button type="button" class="timeline-pill-btn ${active ? 'is-active' : ''}" data-month-index="${m.listIndex}" title="農曆${m.label} · ${m.ganZhi} · 流月命宮在${m.lifePalaceTitle}">
+        <button type="button" class="timeline-pill-btn ${active ? 'is-active' : ''}" data-month-index="${m.listIndex}" title="農曆${m.label} · ${m.ganZhi} · 流月命宮在${m.lifePalaceTitle}" aria-label="切換至農曆${escapeHtml(m.label)} ${escapeHtml(m.ganZhi)}流月">
           ${escapeHtml(m.label)} <span class="opacity-70 text-[0.66rem]">${escapeHtml(m.ganZhi)}</span>
         </button>
       `;
@@ -717,10 +730,10 @@ export class ChartUI {
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" class="btn-ghost rounded-lg px-2 py-1 text-[0.7rem] font-medium cursor-pointer" data-timeline-action="toggle-grid" title="在橫向滑動與展開網格間切換">${isGrid ? '單列滑動' : '網格展開'}</button>
-            <button type="button" class="btn-ghost rounded-lg px-2.5 py-1 text-[0.7rem] font-medium cursor-pointer" data-timeline-action="today">切回今年</button>
-            <button type="button" class="btn-primary rounded-lg px-2.5 py-1 text-[0.7rem] font-semibold cursor-pointer" data-timeline-action="locate-today" title="一鍵定位系統今日的大限、流年、農曆流月與今日流日">定位今日</button>
-            <button type="button" class="btn-ghost rounded-lg px-2.5 py-1 text-[0.7rem] font-medium cursor-pointer ${isNatal ? 'border-[var(--accent-primary)] text-[var(--accent-primary-strong)] bg-[var(--accent-primary-soft)]' : ''}" data-timeline-action="natal">${isNatal ? '顯示運限疊加' : '純本命視圖'}</button>
+            <button type="button" class="btn-ghost rounded-lg px-2 py-1 text-[0.7rem] font-medium cursor-pointer" data-timeline-action="toggle-grid" title="在橫向滑動與展開網格間切換" aria-label="${isGrid ? '切換為單列滑動時間軸' : '切換為網格展開時間軸'}">${isGrid ? '單列滑動' : '網格展開'}</button>
+            <button type="button" class="btn-ghost rounded-lg px-2.5 py-1 text-[0.7rem] font-medium cursor-pointer" data-timeline-action="today" aria-label="切回今年流年">切回今年</button>
+            <button type="button" class="btn-primary rounded-lg px-2.5 py-1 text-[0.7rem] font-semibold cursor-pointer" data-timeline-action="locate-today" title="一鍵定位系統今日的大限、流年、農曆流月與今日流日" aria-label="定位系統今日的大限、流年、農曆流月與流日">定位今日</button>
+            <button type="button" class="btn-ghost rounded-lg px-2.5 py-1 text-[0.7rem] font-medium cursor-pointer ${isNatal ? 'border-[var(--accent-primary)] text-[var(--accent-primary-strong)] bg-[var(--accent-primary-soft)]' : ''}" data-timeline-action="natal" aria-label="${isNatal ? '顯示運限疊加視圖' : '切換為純本命視圖'}">${isNatal ? '顯示運限疊加' : '純本命視圖'}</button>
           </div>
         </div>
 
@@ -747,10 +760,10 @@ export class ChartUI {
           <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
             <span class="text-[0.68rem] font-semibold text-[var(--text-muted)] tracking-wider">${h.selectedYear} 農曆流月（點選可疊加流月宮職與四化）</span>
             <div class="flex items-center gap-1.5">
-              ${h.selectedMonthIndex !== null ? '<button type="button" class="text-[0.68rem] text-[var(--text-secondary)] hover:text-[var(--accent-primary-strong)] underline cursor-pointer" data-timeline-action="clear-month">取消流月</button>' : ''}
+              ${h.selectedMonthIndex !== null ? '<button type="button" class="text-[0.68rem] text-[var(--text-secondary)] hover:text-[var(--accent-primary-strong)] underline cursor-pointer" data-timeline-action="clear-month" aria-label="取消流月疊加">取消流月</button>' : ''}
               <label class="text-[0.68rem] text-[var(--text-muted)]" for="daily-date-picker">流日</label>
               <input type="date" id="daily-date-picker" class="field-input !w-auto !py-1 !px-2 !text-[0.72rem]" value="${escapeHtml(h.selectedDailyDate || '')}" />
-              ${h.selectedDailyDate ? '<button type="button" class="text-[0.68rem] text-[var(--text-secondary)] hover:underline cursor-pointer" data-timeline-action="clear-daily">清除</button>' : ''}
+              ${h.selectedDailyDate ? '<button type="button" class="text-[0.68rem] text-[var(--text-secondary)] hover:underline cursor-pointer" data-timeline-action="clear-daily" aria-label="清除流日選取">清除</button>' : ''}
             </div>
           </div>
           ${isGrid ? `<div class="timeline-grid-monthly" id="timeline-monthly-rail">${monthlyHtml}</div>` : wrapRail('timeline-monthly-rail', monthlyHtml)}
@@ -879,7 +892,7 @@ export class ChartUI {
       { id: 'relations', label: '感情與人際' },
       { id: 'assets', label: '資產與身心' },
     ].map((c) => `
-      <button type="button" class="timeline-pill-btn ${this.mobileFilter === c.id ? 'is-active' : ''}" data-mobile-filter="${c.id}">${c.label}</button>
+      <button type="button" class="timeline-pill-btn ${this.mobileFilter === c.id ? 'is-active' : ''}" data-mobile-filter="${c.id}" aria-label="篩選手機宮位卡片：${c.label}">${c.label}</button>
     `).join('');
 
     const cardsHtml = ordered.map((palace) => {
@@ -945,7 +958,7 @@ export class ChartUI {
 
     const shortChar = (pName) => (pName === '命宮' ? '命' : pName.charAt(0));
     const jumpPillsHtml = ordered.map((p, idx) => `
-      <button type="button" class="mobile-jump-pill ${p.index === this.selectedPalaceIndex ? 'is-active' : ''}" data-mobile-jump-idx="${idx}" title="${escapeHtml(p.title)}">${escapeHtml(shortChar(p.name))}</button>
+      <button type="button" class="mobile-jump-pill ${p.index === this.selectedPalaceIndex ? 'is-active' : ''}" data-mobile-jump-idx="${idx}" title="${escapeHtml(p.title)}" aria-label="快速跳轉至${escapeHtml(p.title)}">${escapeHtml(shortChar(p.name))}</button>
     `).join('');
 
     const activeOrderIdx = Math.max(0, ordered.findIndex((p) => p.index === this.selectedPalaceIndex));

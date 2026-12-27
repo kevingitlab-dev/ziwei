@@ -42,27 +42,39 @@
 
       <!-- Center Desktop Layout Switcher -->
       <div class="seg-group desktop-only-layout-switch" role="group" aria-label="版面視圖模式">
-        <button type="button" class="seg-btn is-active" data-layout-btn="split">雙欄對照</button>
-        <button type="button" class="seg-btn" data-layout-btn="chart">全寬星盤</button>
-        <button type="button" class="seg-btn" data-layout-btn="report">深度報告</button>
+        <button type="button" class="seg-btn is-active" data-layout-btn="split" aria-label="切換至雙欄對照模式">雙欄對照</button>
+        <button type="button" class="seg-btn" data-layout-btn="chart" aria-label="切換至全寬星盤模式">全寬星盤</button>
+        <button type="button" class="seg-btn" data-layout-btn="report" aria-label="切換至深度報告模式">深度報告</button>
       </div>
 
       <!-- Right Actions -->
       <div class="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-        <button type="button" id="btn-toggle-drawer" class="btn-ghost rounded-xl px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium flex items-center gap-1.5 cursor-pointer">
-          <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)]"></span>
-          <span class="hidden md:inline max-w-[180px] truncate" id="topbar-profile-label">生辰排盤 / 命例</span>
-          <span class="md:hidden">排盤</span>
+        <button type="button" id="btn-toggle-drawer" class="btn-ghost rounded-xl px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-medium flex items-center gap-1.5 cursor-pointer" aria-label="開啟生辰排盤與命例管理抽屜">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-[var(--accent-primary)] flex-shrink-0" aria-hidden="true">
+            <path d="M12 20h9"/>
+            <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/>
+          </svg>
+          <span class="hidden md:inline max-w-[230px] truncate" id="topbar-profile-label">輸入我的生辰 · 王先生（範例）</span>
+          <span class="md:hidden" id="topbar-profile-label-mobile">輸入生辰</span>
         </button>
 
-        <button type="button" id="btn-topbar-copy-ai" class="hidden xl:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="免金鑰一鍵複製完整顧問 Prompt 與結構化盤面 JSON">複製 AI JSON</button>
+        <button type="button" id="btn-open-help" class="btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer" title="使用說明、盤面符號速查與常見問題" aria-label="開啟使用說明與盤面符號速查" aria-haspopup="dialog">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <path d="M12 17h.01"/>
+          </svg>
+          <span class="hidden sm:inline">使用說明</span>
+        </button>
 
-        <button type="button" id="btn-toggle-theme" class="btn-ghost rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium cursor-pointer" title="切換星夜鎏金／宣紙墨韻主題">
+        <button type="button" id="btn-topbar-copy-ai" class="hidden xl:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="免金鑰一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製完整顧問 Prompt 與結構化盤面 JSON">複製 AI JSON</button>
+
+        <button type="button" id="btn-toggle-theme" class="btn-ghost rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium cursor-pointer" title="切換星夜鎏金／宣紙墨韻主題" aria-label="切換深色星夜鎏金與淺色宣紙墨韻主題">
           <span id="theme-toggle-label">宣紙墨韻</span>
         </button>
 
-        <button type="button" id="btn-export-png" class="hidden sm:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="下載精美摘要長圖 (PNG)">PNG</button>
-        <button type="button" id="btn-export-pdf" class="hidden sm:inline-flex btn-primary rounded-xl px-3 py-1.5 text-xs cursor-pointer" title="列印或另存為高對比宣紙 PDF">匯出 PDF</button>
+        <button type="button" id="btn-export-png" class="hidden sm:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="下載精美摘要長圖 (PNG)" aria-label="下載精美摘要長圖 PNG">PNG</button>
+        <button type="button" id="btn-export-pdf" class="hidden sm:inline-flex btn-primary rounded-xl px-3 py-1.5 text-xs cursor-pointer" title="列印或另存為高對比宣紙 PDF" aria-label="列印或匯出高對比宣紙 PDF">匯出 PDF</button>
       </div>
     </div>
   </header>
@@ -82,8 +94,8 @@
               <p class="text-[0.73rem] text-[var(--text-secondary)]">核心演算採用 <code class="text-[var(--accent-primary-strong)]">iztro</code>（zh-TW）精準安星，支援早晚子時、農曆大小月與真太陽時校正</p>
             </div>
             <div class="flex flex-wrap gap-1.5">
-              <button type="button" class="timeline-pill-btn" data-sample-id="sample_leader_male">範例一：跨界男命</button>
-              <button type="button" class="timeline-pill-btn" data-sample-id="sample_strategist_female">範例二：智策女命</button>
+              <button type="button" class="timeline-pill-btn" data-sample-id="sample_leader_male" aria-label="載入範例一跨界男命">範例一：跨界男命</button>
+              <button type="button" class="timeline-pill-btn" data-sample-id="sample_strategist_female" aria-label="載入範例二智策女命">範例二：智策女命</button>
             </div>
           </div>
 
@@ -97,16 +109,16 @@
             <div class="lg:col-span-2 min-w-0">
               <span class="field-label">性別</span>
               <div class="seg-group w-full justify-between" role="group" aria-label="性別">
-                <button type="button" class="seg-btn flex-1 is-active" data-gender-btn="男">男</button>
-                <button type="button" class="seg-btn flex-1" data-gender-btn="女">女</button>
+                <button type="button" class="seg-btn flex-1 is-active" data-gender-btn="男" aria-label="選擇性別男">男</button>
+                <button type="button" class="seg-btn flex-1" data-gender-btn="女" aria-label="選擇性別女">女</button>
               </div>
             </div>
 
             <div class="lg:col-span-2 min-w-0">
               <span class="field-label">曆法類型</span>
               <div class="seg-group w-full justify-between" role="group" aria-label="曆法類型">
-                <button type="button" class="seg-btn flex-1 is-active" data-calendar-btn="solar">國曆</button>
-                <button type="button" class="seg-btn flex-1" data-calendar-btn="lunar">農曆</button>
+                <button type="button" class="seg-btn flex-1 is-active" data-calendar-btn="solar" aria-label="切換為國曆輸入">國曆</button>
+                <button type="button" class="seg-btn flex-1" data-calendar-btn="lunar" aria-label="切換為農曆輸入">農曆</button>
               </div>
             </div>
 
@@ -129,12 +141,15 @@
             </div>
 
             <div class="sm:col-span-2 lg:col-span-7 min-w-0">
-              <label class="field-label" for="input-hour">出生時辰（完整 13 時辰，區分早／晚子時）</label>
-              <select id="input-hour" class="field-select"></select>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-[5px]">
+                <label class="field-label !mb-0" for="input-hour">出生時辰（完整 13 時辰，區分早／晚子時）</label>
+                <span id="hour-tst-lock-hint" class="hidden text-[0.68rem] font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-secondary-soft)] border border-[var(--mutagen-ke-border)] text-[var(--mutagen-ke-text)]">已由真太陽時自動換算</span>
+              </div>
+              <select id="input-hour" class="field-select disabled:opacity-60 disabled:cursor-not-allowed"></select>
             </div>
 
             <div class="sm:col-span-2 lg:col-span-5 min-w-0 flex items-end h-full">
-              <button type="button" id="btn-share-link" class="btn-ghost w-full rounded-xl px-3.5 py-2.5 text-xs font-medium cursor-pointer" title="產生不含稱呼的隱私分享連結">
+              <button type="button" id="btn-share-link" class="btn-ghost w-full rounded-xl px-3.5 py-2.5 text-xs font-medium cursor-pointer" title="產生不含稱呼的隱私分享連結" aria-label="複製去識別化盤面分享連結">
                 複製盤面分享連結（隱私去識別）
               </button>
             </div>
@@ -201,14 +216,17 @@
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div class="flex flex-wrap gap-2">
-              <button type="submit" id="btn-submit-chart" class="btn-primary rounded-xl px-5 py-2.5 text-sm cursor-pointer">
+              <button type="submit" id="btn-submit-chart" class="btn-primary rounded-xl px-5 py-2.5 text-sm cursor-pointer" aria-label="立即排盤更新命盤與策略報告">
                 立即排盤更新
               </button>
-              <button type="button" id="btn-save-profile" class="btn-ghost rounded-xl px-4 py-2.5 text-sm cursor-pointer">
+              <button type="button" id="btn-save-profile" class="btn-ghost rounded-xl px-4 py-2.5 text-sm cursor-pointer" aria-label="儲存目前命盤至本機命例庫">
                 儲存至本機命例庫
               </button>
             </div>
-            <button type="button" id="btn-close-drawer" class="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">收合面板 ✕</button>
+            <button type="button" id="btn-close-drawer" class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" aria-label="收合生辰排盤面板">
+              <span>收合面板</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
           </div>
         </form>
 
@@ -220,8 +238,8 @@
           </div>
           <div id="saved-profiles-list" class="space-y-2 overflow-y-auto max-h-[280px] pr-1 flex-1"></div>
           <div class="flex flex-wrap gap-2 mt-3 pt-3 border-t border-[var(--border-card)]">
-            <button type="button" id="btn-export-profiles" class="btn-ghost flex-1 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-medium cursor-pointer">匯出備份 (.json)</button>
-            <button type="button" id="btn-import-profiles" class="btn-ghost flex-1 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-medium cursor-pointer">匯入命例 (.json)</button>
+            <button type="button" id="btn-export-profiles" class="btn-ghost flex-1 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-medium cursor-pointer" aria-label="匯出本機命例備份 JSON 檔案">匯出備份 (.json)</button>
+            <button type="button" id="btn-import-profiles" class="btn-ghost flex-1 rounded-lg px-2.5 py-1.5 text-[0.72rem] font-medium cursor-pointer" aria-label="匯入本機命例 JSON 備份檔案">匯入命例 (.json)</button>
             <input id="input-import-file" type="file" accept=".json,application/json" class="hidden" />
           </div>
         </aside>
@@ -237,8 +255,8 @@
       <div class="flex flex-wrap items-center justify-between gap-2 px-1 no-print">
         <div class="flex items-center gap-2 flex-wrap">
           <div class="seg-group" role="group" aria-label="資訊顯示層級">
-            <button type="button" class="seg-btn is-active" data-detail-mode="aesthetic">美學閱讀</button>
-            <button type="button" class="seg-btn" data-detail-mode="pro">專業全盤</button>
+            <button type="button" class="seg-btn is-active" data-detail-mode="aesthetic" aria-label="切換至美學閱讀精簡模式">美學閱讀</button>
+            <button type="button" class="seg-btn" data-detail-mode="pro" aria-label="切換至專業全盤完整模式">專業全盤</button>
           </div>
           <span class="hidden sm:inline text-[0.72rem] text-[var(--text-secondary)]">點擊或懸停任一宮位檢視三方四正</span>
         </div>
@@ -246,13 +264,13 @@
         <!-- Mobile Dual View Switcher & Zoom -->
         <div class="mobile-only-controls w-full">
           <div class="seg-group" role="group" aria-label="手機版檢視切換">
-            <button type="button" class="seg-btn is-active" data-mobile-view-btn="cards">宮位卡片流</button>
-            <button type="button" class="seg-btn" data-mobile-view-btn="zoom">縮放星盤</button>
+            <button type="button" class="seg-btn is-active" data-mobile-view-btn="cards" aria-label="切換至手機宮位卡片流">宮位卡片流</button>
+            <button type="button" class="seg-btn" data-mobile-view-btn="zoom" aria-label="切換至手機縮放星盤檢視">縮放星盤</button>
           </div>
           <div id="mobile-zoom-bar" class="hidden items-center gap-1.5 text-[0.72rem] text-[var(--text-secondary)]">
-            <button type="button" class="btn-ghost rounded-lg px-2 py-0.5 cursor-pointer" data-zoom-delta="-0.1">−</button>
+            <button type="button" class="btn-ghost rounded-lg px-2 py-0.5 cursor-pointer" data-zoom-delta="-0.1" aria-label="縮小星盤檢視比例">−</button>
             <span id="mobile-zoom-label" class="tabular-nums min-w-[38px] text-center">90%</span>
-            <button type="button" class="btn-ghost rounded-lg px-2 py-0.5 cursor-pointer" data-zoom-delta="0.1">＋</button>
+            <button type="button" class="btn-ghost rounded-lg px-2 py-0.5 cursor-pointer" data-zoom-delta="0.1" aria-label="放大星盤檢視比例">＋</button>
           </div>
         </div>
       </div>
@@ -291,8 +309,8 @@
     <!-- Right / Bottom Pane: Magazine-Grade 5-Chapter Deep Reading Report -->
     <section id="report-pane" class="min-w-0">
       <div class="flex sm:hidden gap-2 mb-3 no-print">
-        <button type="button" id="btn-export-png-mobile" class="btn-ghost flex-1 rounded-xl py-2 text-xs font-medium cursor-pointer">下載摘要 PNG</button>
-        <button type="button" id="btn-export-pdf-mobile" class="btn-primary flex-1 rounded-xl py-2 text-xs cursor-pointer">匯出宣紙 PDF</button>
+        <button type="button" id="btn-export-png-mobile" class="btn-ghost flex-1 rounded-xl py-2 text-xs font-medium cursor-pointer" aria-label="下載摘要 PNG 長圖">下載摘要 PNG</button>
+        <button type="button" id="btn-export-pdf-mobile" class="btn-primary flex-1 rounded-xl py-2 text-xs cursor-pointer" aria-label="匯出宣紙 PDF 報告">匯出宣紙 PDF</button>
       </div>
       <div id="report-container"></div>
     </section>

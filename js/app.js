@@ -16,6 +16,7 @@ import {
   getLunarYearMonths,
   getLunarMonthMaxDays,
   formatLunarDateLabel,
+  previewCalendarConversion,
   encodeShareParams,
   decodeShareParams,
   padDateString,
@@ -25,6 +26,7 @@ import {
 } from './astro-engine.js';
 import { ChartUI } from './chart-ui.js';
 import { ReportEngine } from './report-engine.js';
+import { GuideUI } from './guide-ui.js';
 
 const PREF_THEME_KEY = 'ziwei_theme_v1';
 const PREF_LAYOUT_KEY = 'ziwei_layout_v1';
@@ -54,6 +56,7 @@ const state = {
 
 let chartUI = null;
 let reportEngine = null;
+let guideUI = null;
 let toastTimer = null;
 
 function showToast(message, options = {}) {
@@ -280,18 +283,69 @@ function updateDateConvertHint() {
   const hint = document.getElementById('date-convert-hint');
   if (!hint) return;
   try {
-    if (state.calendarInput === 'solar') {
-      const sVal = document.getElementById('input-date').value;
-      if (!sVal) { hint.textContent = ''; return; }
-      const l = solarToLunar(sVal);
-      hint.textContent = `對應農曆：${formatLunarDateLabel(`${l.lunarYear}-${l.lunarMonth}-${l.lunarDay}`, l.isLeap)}`;
-    } else {
+    const useTst = Boolean(document.getElementById('input-use-tst')?.checked);
+    const fixLeap = document.getElementById('input-fix-leap')?.checked !== false;
+    let tIdx = Number(document.getElementById('input-hour')?.value) || 0;
+    let effectiveSolarDate = document.getElementById('input-date')?.value || '';
+
+    if (state.calendarInput === 'lunar') {
       const lv = readLunarInputs();
-      const s = lunarToSolar(lv);
-      hint.textContent = `對應國曆：${s.solarDateStr}（本月共 ${s.maxDays} 日）`;
+      if (useTst) {
+        const sBase = lunarToSolar(lv).solarDateStr;
+        const tst = calculateTrueSolarTime({
+          solarDateStr: sBase,
+          clockTime: document.getElementById('input-clock-time')?.value || '12:00',
+          longitude: Number(document.getElementById('input-longitude')?.value) || 121.56,
+          utcOffset: Number(document.getElementById('input-utc')?.value) || 8,
+        });
+        tIdx = tst.adjustedTimeIndex;
+        effectiveSolarDate = tst.adjustedDateStr;
+      }
+      const prev = useTst
+        ? previewCalendarConversion({ calendarType: 'solar', dateStr: effectiveSolarDate, timeIndex: tIdx, fixLeap })
+        : previewCalendarConversion({ calendarType: 'lunar', ...lv, timeIndex: tIdx, fixLeap });
+      const rolloverTag = prev.isLateRatRollover ? '<span class="late-rat-pill">晚子時自動換日</span>' : '';
+      hint.innerHTML = prev.isLateRatRollover
+        ? `排盤農曆：${prev.lunarLabel}（國曆 ${prev.solarDateStr}）${rolloverTag}`
+        : `對應國曆：${prev.solarDateStr}${prev.maxDays ? `（本月共 ${prev.maxDays} 日）` : ''}`;
+    } else {
+      if (!effectiveSolarDate) { hint.textContent = ''; return; }
+      if (useTst) {
+        const tst = calculateTrueSolarTime({
+          solarDateStr: effectiveSolarDate,
+          clockTime: document.getElementById('input-clock-time')?.value || '12:00',
+          longitude: Number(document.getElementById('input-longitude')?.value) || 121.56,
+          utcOffset: Number(document.getElementById('input-utc')?.value) || 8,
+        });
+        tIdx = tst.adjustedTimeIndex;
+        effectiveSolarDate = tst.adjustedDateStr;
+      }
+      const prev = previewCalendarConversion({ calendarType: 'solar', dateStr: effectiveSolarDate, timeIndex: tIdx, fixLeap });
+      const rolloverTag = prev.isLateRatRollover ? '<span class="late-rat-pill">晚子時自動換日</span>' : '';
+      hint.innerHTML = `對應農曆：${prev.lunarLabel}${rolloverTag}`;
     }
   } catch {
     hint.textContent = '';
+  }
+}
+
+function syncHourLockForTst() {
+  const useTst = Boolean(document.getElementById('input-use-tst')?.checked);
+  const hourSel = document.getElementById('input-hour');
+  const lockHint = document.getElementById('hour-tst-lock-hint');
+  if (hourSel) hourSel.disabled = useTst;
+  if (lockHint) lockHint.classList.toggle('hidden', !useTst);
+  if (useTst && hourSel) {
+    try {
+      const solarDateStr = getEffectiveSolarDateFromForm();
+      const clockTime = document.getElementById('input-clock-time')?.value || '12:00';
+      const longitude = Number(document.getElementById('input-longitude')?.value) || 121.56;
+      const utcOffset = Number(document.getElementById('input-utc')?.value) || 8;
+      const res = calculateTrueSolarTime({ solarDateStr, clockTime, longitude, utcOffset });
+      hourSel.value = String(res.adjustedTimeIndex);
+    } catch {
+      // ignore invalid date input
+    }
   }
 }
 
@@ -343,8 +397,10 @@ function syncFormFromProfile(profile) {
   });
   updateCalendarWrapVisibility();
   document.getElementById('tst-fields-wrap').classList.toggle('hidden', !profile.useTrueSolarTime);
+  syncHourLockForTst();
   updateSectDescription();
   updateTstPreview();
+  updateDateConvertHint();
 }
 
 function readProfileFromForm() {
@@ -391,6 +447,7 @@ function updateSectDescription() {
 function updateTstPreview() {
   const enabled = document.getElementById('input-use-tst').checked;
   const box = document.getElementById('tst-preview-box');
+  syncHourLockForTst();
   if (!enabled || !box) return;
   const solarDateStr = getEffectiveSolarDateFromForm();
   const clockTime = document.getElementById('input-clock-time').value || '12:00';
@@ -398,7 +455,7 @@ function updateTstPreview() {
   const utcOffset = Number(document.getElementById('input-utc').value) || 8;
   try {
     const res = calculateTrueSolarTime({ solarDateStr, clockTime, longitude, utcOffset });
-    box.innerHTML = `預覽校正：鐘錶 <strong>${res.originalDateStr} ${res.originalTimeStr}</strong> → 真太陽時 <strong>${res.adjustedDateStr} ${res.adjustedTimeStr}</strong>（經度差 ${res.lonDiffMinutes >= 0 ? '+' : ''}${res.lonDiffMinutes} 分，均時差 ${res.eotMinutes >= 0 ? '+' : ''}${res.eotMinutes} 分，合計 ${res.deltaMinutes >= 0 ? '+' : ''}${res.deltaMinutes} 分）→ 對應 <strong>${res.hourLabel}（${res.hourRange}）</strong>${res.dayShift !== 0 ? `〔跨日 ${res.dayShift > 0 ? '+1' : '-1'} 日〕` : ''}`;
+    box.innerHTML = `預覽校正：鐘錶 <strong>${res.originalDateStr} ${res.originalTimeStr}</strong> → 真太陽時 <strong>${res.adjustedDateStr} ${res.adjustedTimeStr}</strong>（經度差 ${res.lonDiffMinutes >= 0 ? '+' : ''}${res.lonDiffMinutes} 分，均時差 ${res.eotMinutes >= 0 ? '+' : ''}${res.eotMinutes} 分，合計 ${res.deltaMinutes >= 0 ? '+' : ''}${res.deltaMinutes} 分）→ 對應 <strong>${res.hourLabel}（${res.hourRange}）</strong>${res.dayShift !== 0 ? `〔跨日 ${res.dayShift > 0 ? '+1' : '-1'} 日〕` : ''}${res.adjustedTimeIndex === 12 ? '<span class="late-rat-pill">晚子時自動換日</span>' : ''}`;
   } catch {
     box.textContent = '請輸入有效日期與經度以預覽真太陽時校正。';
   }
@@ -455,7 +512,7 @@ function renderSavedProfilesList() {
     return `
       <div class="p-2.5 rounded-xl border transition-all ${isActive ? 'border-[var(--accent-primary)] bg-[var(--accent-primary-soft)]' : 'border-[var(--border-card)] bg-[var(--bg-secondary)]'}">
         <div class="flex items-start justify-between gap-2">
-          <button type="button" class="text-left flex-1 min-w-0 cursor-pointer" data-load-profile="${p.id}">
+          <button type="button" class="text-left flex-1 min-w-0 cursor-pointer" data-load-profile="${p.id}" aria-label="載入命例 ${p.name || p.nickname}">
             <div class="font-medium text-sm text-[var(--text-primary)] truncate">${p.name || p.nickname}</div>
             <div class="text-[0.7rem] text-[var(--text-secondary)] mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <span>${baseLabel} · ${hourLabel} · ${p.gender}</span>
@@ -464,8 +521,8 @@ function renderSavedProfilesList() {
           </button>
           <div class="flex items-center gap-1 flex-shrink-0">
             ${p.isSample ? '<span class="text-[0.62rem] px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-card)] text-[var(--text-muted)]">範例</span>' : `
-              <button type="button" class="text-[0.68rem] px-1.5 py-0.5 rounded border border-[var(--border-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" data-rename-profile="${p.id}">改名</button>
-              <button type="button" class="text-[0.68rem] px-1.5 py-0.5 rounded border border-[var(--mutagen-ji-border)] text-[var(--mutagen-ji-text)] cursor-pointer" data-delete-profile="${p.id}">刪除</button>
+              <button type="button" class="text-[0.68rem] px-1.5 py-0.5 rounded border border-[var(--border-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" data-rename-profile="${p.id}" aria-label="重新命名命例 ${p.name || p.nickname}">改名</button>
+              <button type="button" class="text-[0.68rem] px-1.5 py-0.5 rounded border border-[var(--mutagen-ji-border)] text-[var(--mutagen-ji-text)] cursor-pointer" data-delete-profile="${p.id}" aria-label="刪除命例 ${p.name || p.nickname}">刪除</button>
             `}
           </div>
         </div>
@@ -554,8 +611,20 @@ function applySampleWithUserPrefs(sample) {
 
 function updateTopbarLabel() {
   const lbl = document.getElementById('topbar-profile-label');
-  if (lbl && state.chart) {
-    lbl.textContent = `${state.chart.meta.nickname} · ${state.chart.meta.fiveElementsClass}`;
+  const mobLbl = document.getElementById('topbar-profile-label-mobile');
+  const btn = document.getElementById('btn-toggle-drawer');
+  if (!state.chart) return;
+  const isSample = Boolean(state.profile && state.profile.isSample);
+  if (lbl) {
+    lbl.textContent = isSample
+      ? `輸入我的生辰 · ${state.chart.meta.nickname}`
+      : `${state.chart.meta.nickname} · ${state.chart.meta.fiveElementsClass}`;
+  }
+  if (mobLbl) {
+    mobLbl.textContent = isSample ? '輸入生辰' : '排盤';
+  }
+  if (btn) {
+    btn.classList.toggle('is-sample-cta', isSample);
   }
 }
 
@@ -689,10 +758,16 @@ function bindGlobalEvents() {
     });
   });
 
-  // Solar date change -> keep hint & TST preview updated
+  // Solar date & hour change -> keep hint (incl. late-Rat rollover) & TST preview updated
   document.getElementById('input-date')?.addEventListener('input', () => {
     updateDateConvertHint();
     updateTstPreview();
+  });
+  document.getElementById('input-hour')?.addEventListener('change', () => {
+    updateDateConvertHint();
+  });
+  document.getElementById('input-fix-leap')?.addEventListener('change', () => {
+    updateDateConvertHint();
   });
 
   // Lunar 3-part selectors change -> dynamically update leap months & 29/30 day cap!
@@ -733,7 +808,9 @@ function bindGlobalEvents() {
   document.getElementById('input-sect')?.addEventListener('change', updateSectDescription);
   document.getElementById('input-use-tst')?.addEventListener('change', (e) => {
     document.getElementById('tst-fields-wrap').classList.toggle('hidden', !e.target.checked);
+    syncHourLockForTst();
     updateTstPreview();
+    updateDateConvertHint();
   });
   document.getElementById('input-city')?.addEventListener('change', (e) => {
     const city = CITY_PRESETS.find((c) => c.id === e.target.value);
@@ -741,10 +818,14 @@ function bindGlobalEvents() {
       document.getElementById('input-longitude').value = String(city.longitude);
       document.getElementById('input-utc').value = String(city.utcOffset);
       updateTstPreview();
+      updateDateConvertHint();
     }
   });
   ['input-clock-time', 'input-longitude', 'input-utc'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('input', updateTstPreview);
+    document.getElementById(id)?.addEventListener('input', () => {
+      updateTstPreview();
+      updateDateConvertHint();
+    });
   });
 
   // Privacy Share Link button
@@ -766,7 +847,7 @@ function bindGlobalEvents() {
     const nextProfile = readProfileFromForm();
     loadAndRenderProfile(nextProfile, { resetHoroscope: true });
     toggleDrawer(false);
-    showToast(`排盤完成：${state.chart.meta.nickname}（${state.chart.meta.fiveElementsClass}）`);
+    showToast(`已更新命盤與策略報告（${state.chart.meta.nickname} · ${state.chart.meta.fiveElementsClass}）`);
   });
 
   // Save to localStorage profile store WITH calibrated True Solar Time metadata & instant Header sync!
@@ -869,6 +950,8 @@ function init() {
     },
   });
 
+  guideUI = new GuideUI();
+
   applyTheme(state.theme, false);
   applyDesktopLayout(state.desktopLayout);
   applyDetailMode(state.chartDetailMode);
@@ -882,6 +965,8 @@ function init() {
   loadAndRenderProfile(initialProfile, { resetHoroscope: true });
   if (sharedProfile) {
     showToast('已載入分享連結的命盤（已移除個人稱呼）');
+  } else {
+    guideUI.maybeStartOnboarding();
   }
 }
 
