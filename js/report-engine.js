@@ -1035,6 +1035,49 @@ function saveByokConfig(cfg) {
   }
 }
 
+const PROBLEM_SCENARIOS = [
+  {
+    id: 'career',
+    label: '今年適合轉職嗎？',
+    palace: '官祿',
+    section: '#dim-career',
+    focusHint: '已為你鎖定「官祿宮」與職涯發展賽道，建議一併對照第三章年度機會窗口。',
+    promptTemplate: (yr) => `聚焦問題：「${yr} 年是否適合轉職、創業或調整職涯賽道？」請交叉分析官祿宮、命宮、遷移宮、大限官祿與 ${yr} 流年四化，並給出時機窗口與具體停看聽建議。`,
+  },
+  {
+    id: 'wealth',
+    label: '財運與破口在哪？',
+    palace: '財帛',
+    section: '#dim-wealth',
+    focusHint: '已為你鎖定「財帛宮」與財富金流節奏，重點觀察進財方式、資產留存與防漏守則。',
+    promptTemplate: (yr) => `聚焦問題：「我的財運優勢與財務破口在哪裡？」請交叉分析財帛宮、田宅宮、兄弟宮、福德宮與 ${yr} 流年祿忌沖照，並給出現金流防線與資產配置建議。`,
+  },
+  {
+    id: 'relationship',
+    label: '感情與伴侶動向',
+    palace: '夫妻',
+    section: '#dim-relationship',
+    focusHint: '已為你鎖定「夫妻宮」與親密關係互動模式，留意溝通邊界與空宮借星特質。',
+    promptTemplate: (yr) => `聚焦問題：「我的感情互動盲點與 ${yr} 年伴侶／關係動向為何？」請交叉分析夫妻宮（含借星）、福德宮、子女宮與流年四化，提供溫暖具體的相處建議。`,
+  },
+  {
+    id: 'network',
+    label: '人際與貴人運',
+    palace: '僕役',
+    section: '#dim-relationship',
+    focusHint: '已為你鎖定「僕役宮」與人脈協作圈層，辨識可互補的核心盟友與消耗邊界。',
+    promptTemplate: (yr) => `聚焦問題：「我的貴人運、團隊協作與 ${yr} 年人際邊界該怎麼拿捏？」請交叉分析僕役宮、兄弟宮、遷移宮與流年化祿／化科／化忌落點，給出具體互動策略。`,
+  },
+  {
+    id: 'health',
+    label: '身心健康節律',
+    palace: '疾厄',
+    section: '#dim-wellness',
+    focusHint: '已為你鎖定「疾厄宮」與壓力修復節律，提早察覺身體發出的過勞預警訊號。',
+    promptTemplate: (yr) => `聚焦問題：「我的身心壓力盲點與 ${yr} 年作息保養節律為何？」請交叉分析疾厄宮、福德宮與流年四化沖照，給出溫和且可執行的修復與運動建議（絕不恐嚇或取代醫療診斷）。`,
+  },
+];
+
 export class ReportEngine {
   constructor(container, callbacks = {}) {
     this.container = container;
@@ -1202,12 +1245,12 @@ export class ReportEngine {
     this._applyPaletteToCharts(false);
   }
 
-  async copyFullAIPrompt() {
+  async copyFullAIPrompt(customFocus = null) {
     if (!this.chart || !this.horoscope) return;
-    const promptText = this._buildFullAIPrompt();
+    const promptText = this._buildFullAIPrompt(customFocus);
     try {
       await navigator.clipboard.writeText(promptText);
-      if (this.cb.onToast) this.cb.onToast('已複製完整顧問 Prompt 與結構化盤面 JSON');
+      if (this.cb.onToast) this.cb.onToast('已複製！直接貼到 ChatGPT、Gemini 或 Claude 對話框即可');
     } catch {
       if (this.cb.onToast) this.cb.onToast('複製失敗，請確認瀏覽器剪貼簿權限');
     }
@@ -1287,8 +1330,8 @@ export class ReportEngine {
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <span class="report-chapter-num">PERSONAL STRATEGY ASTROLOGY REPORT</span>
             <div class="no-print flex flex-wrap items-center gap-1.5">
-              <button type="button" id="btn-masthead-copy-ai" class="btn-primary rounded-full px-3 py-1 text-[0.73rem] font-medium cursor-pointer" title="無須 API Key，一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製 AI 解盤指令與盤面 JSON">
-                複製 AI 解盤指令
+              <button type="button" id="btn-masthead-copy-ai" class="btn-primary rounded-full px-3 py-1 text-[0.73rem] font-medium cursor-pointer" title="無須 API Key，一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製給 AI 深度解盤">
+                複製給 AI 深度解盤
               </button>
               <button type="button" id="btn-toggle-all-evidence" class="btn-ghost rounded-full px-3 py-1 text-[0.73rem] font-medium cursor-pointer" aria-label="${this.allEvidenceOpen ? '收合全部專業命理依據' : '展開全部專業命理依據'}">
                 ${this.allEvidenceOpen ? '收合全部命理依據' : '展開全部命理依據'}
@@ -1298,10 +1341,35 @@ export class ReportEngine {
           <h1 class="font-serif-tc font-bold text-2xl sm:text-[1.75rem] leading-tight text-[var(--text-primary)] mb-2">
             ${escapeHtml(meta.nickname)}的個人生命策略閱讀報告
           </h1>
-          <p class="text-sm text-[var(--text-secondary)] leading-relaxed mb-4">
+          <p class="text-sm text-[var(--text-secondary)] leading-relaxed mb-3.5">
             ${escapeHtml(meta.solarDate)}（農曆 ${escapeHtml(meta.lunarDate)}） · ${escapeHtml(meta.time)} · ${escapeHtml(meta.gender)} · ${escapeHtml(meta.fiveElementsClass)} · 所選運限：${escapeHtml(dec.ganZhi)}大限（${dec.ageRange[0]}–${dec.ageRange[1]}歲）× ${yr.year} ${escapeHtml(yr.ganZhi)}流年${mo ? ` × 農曆${escapeHtml(mo.label)}（${escapeHtml(mo.ganZhi)}）` : ''}${dy ? ` × ${escapeHtml(dy.shortMd)} ${escapeHtml(dy.ganZhi)}流日（日命：${escapeHtml(dy.lifePalaceTitle)}）` : ''}
           </p>
-          <div class="no-print flex flex-wrap gap-1.5 pt-3 border-t border-[var(--border-card)]">
+
+          <!-- Problem-Oriented Scenario Quick Entry -->
+          <div class="no-print pb-3 mb-3 border-b border-[var(--border-card)]">
+            <div class="text-[0.68rem] font-semibold text-[var(--text-muted)] tracking-wider mb-1.5">快速定位你想解決的問題</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${PROBLEM_SCENARIOS.map((sc) => `
+                <button type="button" class="problem-pill-btn ${this.activeProblemId === sc.id ? 'is-active' : ''}" data-problem-id="${sc.id}" aria-label="聚焦問題：${escapeHtml(sc.label)}">
+                  ${escapeHtml(sc.label)}
+                </button>
+              `).join('')}
+            </div>
+            ${(() => {
+              const activeSc = PROBLEM_SCENARIOS.find((x) => x.id === this.activeProblemId);
+              if (!activeSc) return '';
+              return `
+                <div id="problem-scenario-bar" class="mt-2.5 p-2.5 rounded-xl bg-[var(--accent-primary-soft)] border border-[var(--accent-primary-border)] flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs text-[var(--text-primary)]">${escapeHtml(activeSc.focusHint)}</span>
+                  <button type="button" id="btn-copy-problem-ai" class="btn-primary rounded-lg px-3 py-1 text-[0.72rem] font-semibold cursor-pointer whitespace-nowrap" data-copy-problem="${activeSc.id}" aria-label="複製此問題專屬 AI 提問詞">
+                    複製此問題專屬 AI 提問詞
+                  </button>
+                </div>
+              `;
+            })()}
+          </div>
+
+          <div class="no-print flex flex-wrap gap-1.5">
             ${navChips.map((c) => `<a href="${c.href}" class="timeline-pill-btn !no-underline">${c.label}</a>`).join('')}
           </div>
         </header>
@@ -1338,7 +1406,9 @@ export class ReportEngine {
                         <span class="font-semibold text-[var(--accent-primary-strong)] tabular-nums">${val}</span>
                       </div>
                       <div class="h-1.5 w-full rounded-full bg-[var(--bg-secondary)] overflow-hidden">
-                        <div class="h-full rounded-full bg-[var(--accent-primary)]" style="width: ${val}%;"></div>
+                        <svg class="block w-full h-1.5" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+                          <rect x="0" y="0" width="${val}" height="6" rx="3" fill="var(--accent-primary)" />
+                        </svg>
                       </div>
                     </div>
                   `;
@@ -1349,7 +1419,7 @@ export class ReportEngine {
               </div>
             </div>
             <p class="text-[0.72rem] text-[var(--text-muted)] mt-5 leading-relaxed">
-              解讀提示：圖表數值為星曜亮度、輔煞與四化權重之「相對能量視覺化」，非絕對吉凶評分；實務判斷請結合下方宮位沖照與文字解析。
+              分數代表星曜結構的相對特質傾向，並非命運好壞評分；實務判讀請結合下方宮位沖照與文字解析。
             </p>
 
             <details class="evidence-details" ${this.allEvidenceOpen ? 'open' : ''}>
@@ -1712,8 +1782,12 @@ export class ReportEngine {
                 </div>
                 <label class="inline-flex items-center gap-2 text-[0.72rem] text-[var(--text-secondary)] mt-2 cursor-pointer">
                   <input id="byok-remember-local" type="checkbox" ${byok.rememberLocal ? 'checked' : ''} class="accent-[var(--accent-primary)] w-3.5 h-3.5" />
-                  <span>於此裝置長期記住金鑰（勾選才寫入 localStorage，公用電腦請勿勾選以避免 XSS／共用風險）</span>
+                  <span>在本機瀏覽器記住 API Key（寫入 localStorage）</span>
                 </label>
+                <div id="byok-security-alert" class="${byok.rememberLocal ? '' : 'hidden'} mt-2 p-2.5 rounded-lg bg-[var(--mutagen-ji-bg)] border border-[var(--mutagen-ji-border)] text-[0.72rem] text-[var(--mutagen-ji-text)] leading-relaxed">
+                  <strong>安全提醒：</strong>勾選後金鑰將以明文儲存於此瀏覽器的 <code>localStorage</code>。若使用公用／公司／共用電腦，請務必取消勾選（預設僅存於當次分頁 <code>sessionStorage</code>，關閉分頁即清除）。
+                </div>
+                <p class="text-[0.68rem] text-[var(--text-muted)] mt-1.5 m-0">連線邊界：CSP 預設僅允許連線官方 AI 供應商端點（Gemini、OpenAI、Anthropic、OpenRouter）與本機 Ollama／LM Studio（localhost / 127.0.0.1）。</p>
               </div>
             </div>
 
@@ -1757,6 +1831,30 @@ export class ReportEngine {
     const mastCopyBtn = c.querySelector('#btn-masthead-copy-ai');
     if (mastCopyBtn) {
       mastCopyBtn.addEventListener('click', () => this.copyFullAIPrompt());
+    }
+
+    // Problem-oriented quick scenario pills
+    c.querySelectorAll('[data-problem-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pid = btn.dataset.problemId;
+        const sc = PROBLEM_SCENARIOS.find((x) => x.id === pid);
+        if (!sc) return;
+        this.activeProblemId = pid;
+        this.render(this.chart, this.horoscope, this.theme);
+        if (this.cb.onSelectProblemPalace) {
+          this.cb.onSelectProblemPalace(sc.palace, sc.section);
+        }
+      });
+    });
+
+    const copyProblemBtn = c.querySelector('#btn-copy-problem-ai');
+    if (copyProblemBtn) {
+      copyProblemBtn.addEventListener('click', () => {
+        const sc = PROBLEM_SCENARIOS.find((x) => x.id === copyProblemBtn.dataset.copyProblem);
+        if (!sc) return;
+        const yr = this.horoscope.activeYearly.year;
+        this.copyFullAIPrompt(sc.promptTemplate(yr));
+      });
     }
 
     // Expand / Collapse all evidence details
@@ -1809,6 +1907,8 @@ export class ReportEngine {
       if (badgeEl) {
         badgeEl.textContent = rememberLocal ? '已勾選本機長期記憶' : '預設僅存當次分頁 sessionStorage';
       }
+      const secAlert = c.querySelector('#byok-security-alert');
+      if (secAlert) secAlert.classList.toggle('hidden', !rememberLocal);
     };
 
     if (providerEl) {
@@ -1901,8 +2001,9 @@ export class ReportEngine {
     }
   }
 
-  _buildFullAIPrompt() {
+  _buildFullAIPrompt(customFocus = null) {
     const payload = buildAIExportPayload(this.chart, this.horoscope);
+    const activeFocus = customFocus || this.aiFocus;
     return `你是一位「專業、溫和、具洞察力的現代生涯與人生策略顧問」，精通紫微斗數三合與四化飛星。
 請嚴格遵守以下規則撰寫深度交叉解盤報告：
 1. 一律使用台灣繁體中文（zh-TW）。
@@ -1914,7 +2015,7 @@ export class ReportEngine {
    - 【專業命理依據（引用實際宮位、主輔星亮度、三方四正與四化飛星）】
 4. 必須進行「多宮位交叉互動推理」（例如官祿 × 財帛 × 田宅、夫妻 × 命宮、大限 × 流年${this.horoscope && this.horoscope.activeMonthly ? ' × 流月' : ''}${this.horoscope && this.horoscope.activeDaily ? ' × 流日' : ''}四化疊加與沖宮），不要只是逐顆星條列字典解釋。
 
-使用者本次提問焦點：${this.aiFocus}
+使用者本次提問焦點：${activeFocus}
 
 以下是 iztro 排盤輸出的標準化命盤與運限 JSON：
 \`\`\`json
@@ -1983,10 +2084,21 @@ ${JSON.stringify(payload, null, 2)}
     }
   }
 
-  _renderAllCharts(theme, { forPrint = false } = {}) {
-    const ChartLib = globalThis.Chart;
-    if (!ChartLib || !this.reportData) return;
+  async _renderAllCharts(theme, { forPrint = false } = {}) {
+    if (!this.reportData) return;
+    let ChartLib = globalThis.Chart;
+    if (!ChartLib) {
+      try {
+        const mod = await import('chart.js/auto');
+        ChartLib = mod.default || mod.Chart || globalThis.Chart;
+      } catch {
+        return;
+      }
+    }
+    if (!ChartLib) return;
 
+    const prefersReduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const disableAnim = Boolean(forPrint || this.isPrintMode || prefersReduced);
     const pal = this._getChartPalette(theme, forPrint || this.isPrintMode);
 
     // Inline plugin: draw exact numeric score at the tail of each horizontal bar
@@ -2037,7 +2149,7 @@ ${JSON.stringify(payload, null, 2)}
           layout: {
             padding: { top: 10, right: 16, bottom: 22, left: 16 },
           },
-          animation: pal.forPrint ? false : undefined,
+          animation: disableAnim ? false : { duration: 180 },
           plugins: {
             legend: { display: false },
             tooltip: {
@@ -2089,7 +2201,7 @@ ${JSON.stringify(payload, null, 2)}
           layout: {
             padding: { top: 4, right: 38, bottom: 4, left: 2 },
           },
-          animation: pal.forPrint ? false : undefined,
+          animation: disableAnim ? false : { duration: 180 },
           plugins: {
             legend: { display: false },
             barValueLabels: { color: pal.valueLabelColor },
@@ -2164,7 +2276,7 @@ ${JSON.stringify(payload, null, 2)}
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          animation: pal.forPrint ? false : undefined,
+          animation: disableAnim ? false : { duration: 180 },
           onHover: (event, elements) => {
             if (event && event.native && event.native.target) {
               event.native.target.style.cursor = elements && elements.length ? 'pointer' : 'default';
@@ -2210,25 +2322,30 @@ ${JSON.stringify(payload, null, 2)}
   }
 
   /**
-   * Generate and download a high-resolution boutique PNG Summary Poster via html2canvas.
+   * Generate and download a high-resolution boutique PNG Summary Poster via html2canvas (lazy-loaded).
+   * Uses CSS classes (zero inline style attributes for strict CSP) and toggles .is-exporting
+   * to replace backdrop-filter blur with crisp solid surfaces during capture.
    */
   async exportSummaryPng(stageEl, theme = 'dark') {
-    const html2canvas = globalThis.html2canvas;
-    if (!html2canvas || !stageEl || !this.chart || !this.reportData) {
+    if (!stageEl || !this.chart || !this.reportData) {
       if (this.cb.onToast) this.cb.onToast('匯出元件尚未就緒，請稍後再試。');
       return;
     }
 
+    let html2canvas = globalThis.html2canvas;
+    if (!html2canvas) {
+      try {
+        if (this.cb.onToast) this.cb.onToast('正在載入高解析度匯出模組…');
+        const mod = await import('html2canvas');
+        html2canvas = mod.default || mod;
+      } catch {
+        if (this.cb.onToast) this.cb.onToast('PNG 匯出模組載入失敗，請確認網路或重新整理。');
+        return;
+      }
+    }
+
     const isLight = theme === 'light';
     const bg = isLight ? '#F7F4EE' : '#0B0F19';
-    const cardBg = isLight ? '#FFFDF9' : '#131A2A';
-    const textMain = isLight ? '#1F242B' : '#F1EFEA';
-    const textSub = isLight ? '#5C6573' : '#94A3B8';
-    const accent = isLight ? '#2B4C7E' : '#D4AF37';
-    const border = isLight ? 'rgba(43,76,126,0.22)' : 'rgba(212,175,55,0.28)';
-    const lu = isLight ? '#15803D' : '#34D399';
-    const ji = isLight ? '#B91C1C' : '#F87171';
-
     const { meta } = this.chart;
     const d = this.reportData;
     const dec = this.horoscope.activeDecadal;
@@ -2244,84 +2361,74 @@ ${JSON.stringify(payload, null, 2)}
     const miniGridHtml = branchGrid.flat().map((br) => {
       if (!br) return '';
       const p = this.chart.palaces.find((x) => x.earthlyBranch === br);
-      const areaMap = {
-        '巳': '1/1', '午': '1/2', '未': '1/3', '申': '1/4',
-        '辰': '2/1', '酉': '2/4', '卯': '3/1', '戌': '3/4',
-        '寅': '4/1', '丑': '4/2', '子': '4/3', '亥': '4/4',
-      };
-      const [row, col] = areaMap[br].split('/');
       return `
-        <div style="grid-row:${row};grid-column:${col};background:${cardBg};border:1px solid ${p.isLifePalace ? accent : border};border-radius:10px;padding:8px 9px;display:flex;flex-direction:column;justify-content:space-between;min-height:84px;">
-          <div style="display:flex;justify-content:space-between;font-size:11px;color:${textSub};">
-            <strong style="color:${p.isLifePalace ? accent : textMain};font-family:'Noto Serif TC',serif;">${escapeHtml(p.name)}${p.isBodyPalace ? '·身' : ''}</strong>
+        <div class="png-mini-cell palace-area-${escapeHtml(br)} ${p.isLifePalace ? 'is-life' : ''}">
+          <div class="png-mini-head">
+            <strong class="png-mini-name">${escapeHtml(p.name)}${p.isBodyPalace ? '·身' : ''}</strong>
             <span>${escapeHtml(p.ganZhi)}</span>
           </div>
-          <div style="font-family:'Noto Serif TC',serif;font-weight:700;font-size:13px;color:${textMain};margin:4px 0;">
-            ${p.isEmptyMajor ? `<span style="font-weight:400;color:${textSub};font-size:11px;">空宮 </span>` : ''}${escapeHtml(p.effectiveMajorStars.map((s) => `${s.name}${s.mutagen ? `[${s.mutagen}]` : ''}`).join(' '))}
+          <div class="png-mini-stars">
+            ${p.isEmptyMajor ? '<span class="png-mini-empty">空宮 </span>' : ''}${escapeHtml(p.effectiveMajorStars.map((s) => `${s.name}${s.mutagen ? `[${s.mutagen}]` : ''}`).join(' '))}
           </div>
-          <div style="font-size:10px;color:${textSub};">大限 ${p.decadal.range[0]}–${p.decadal.range[1]}</div>
+          <div class="png-mini-age">大限 ${p.decadal.range[0]}–${p.decadal.range[1]}</div>
         </div>
       `;
     }).join('');
 
     stageEl.innerHTML = `
-      <div style="width:920px;padding:42px;background:${bg};color:${textMain};font-family:'Noto Sans TC',sans-serif;">
-        <div style="border:1px solid ${border};border-radius:24px;padding:34px;background:${cardBg};">
-          <div style="display:flex;justify-content:space-between;align-items:flex-end;padding-bottom:20px;border-bottom:1px solid ${border};margin-bottom:24px;">
+      <div class="png-poster-root ${isLight ? 'is-light' : 'is-dark'}">
+        <div class="png-poster-card">
+          <div class="png-poster-header">
             <div>
-              <div style="font-size:11px;letter-spacing:0.2em;color:${accent};font-weight:700;margin-bottom:6px;">STARLOG ASTROLABE · 星曜策個人策略摘要卡</div>
-              <div style="font-family:'Noto Serif TC',serif;font-size:30px;font-weight:700;">${escapeHtml(meta.nickname)}｜命格與 ${yr.year} 運勢速覽</div>
-              <div style="font-size:13px;color:${textSub};margin-top:6px;">陽曆 ${escapeHtml(meta.solarDate)} · 農曆 ${escapeHtml(meta.lunarDate)} · ${escapeHtml(meta.time)} · ${escapeHtml(meta.fiveElementsClass)}</div>
+              <div class="png-poster-kicker">STARLOG ASTROLABE · 星曜策個人策略摘要卡</div>
+              <div class="png-poster-title">${escapeHtml(meta.nickname)}｜命格與 ${yr.year} 運勢速覽</div>
+              <div class="png-poster-meta">陽曆 ${escapeHtml(meta.solarDate)} · 農曆 ${escapeHtml(meta.lunarDate)} · ${escapeHtml(meta.time)} · ${escapeHtml(meta.fiveElementsClass)}</div>
             </div>
-            <div style="text-align:right;font-size:12px;color:${textSub};">
-              <div>命主 <strong style="color:${textMain};">${escapeHtml(meta.soul)}</strong> · 身主 <strong style="color:${textMain};">${escapeHtml(meta.body)}</strong></div>
-              <div style="font-family:'Noto Serif TC',serif;color:${textMain};margin-top:4px;">${escapeHtml(meta.chineseDate)}</div>
+            <div class="png-poster-meta-right">
+              <div>命主 <strong>${escapeHtml(meta.soul)}</strong> · 身主 <strong>${escapeHtml(meta.body)}</strong></div>
+              <div class="png-poster-pillars">${escapeHtml(meta.chineseDate)}</div>
             </div>
           </div>
 
-          <div style="font-family:'Noto Serif TC',serif;font-size:20px;font-weight:700;color:${accent};margin-bottom:12px;line-height:1.45;">
-            「${escapeHtml(d.lifeRead.headline)}」
-          </div>
-          <div style="display:flex;gap:8px;margin-bottom:24px;">
-            ${(d.lifeRead.tags || []).map((t) => `<span style="padding:5px 14px;border-radius:999px;border:1px solid ${border};font-size:12px;color:${accent};font-weight:600;">${escapeHtml(t)}</span>`).join('')}
+          <div class="png-poster-headline">「${escapeHtml(d.lifeRead.headline)}」</div>
+          <div class="png-poster-tags">
+            ${(d.lifeRead.tags || []).map((t) => `<span class="png-poster-tag">${escapeHtml(t)}</span>`).join('')}
           </div>
 
-          <!-- Mini 4x4 Chart -->
-          <div style="display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,auto);gap:7px;margin-bottom:26px;">
+          <div class="png-mini-grid">
             ${miniGridHtml}
-            <div style="grid-row:2/4;grid-column:2/4;display:flex;flex-direction:column;justify-content:center;align-items:center;border:1px solid ${border};border-radius:12px;background:${bg};padding:14px;text-align:center;">
-              <div style="font-size:11px;letter-spacing:0.14em;color:${accent};font-weight:700;">${escapeHtml(dec.ganZhi)}大限 × ${yr.year} ${escapeHtml(yr.ganZhi)}</div>
-              <div style="font-family:'Noto Serif TC',serif;font-size:16px;font-weight:700;margin:6px 0;">${escapeHtml(meta.fiveElementsClass)} · ${escapeHtml(meta.gender)}</div>
-              <div style="font-size:11px;color:${textSub};">流四化：${this.horoscope.mutagenPaths.yearly.map((m) => `${m.starName}${m.type}`).join('・')}</div>
+            <div class="png-mini-center">
+              <div class="png-mini-center-kicker">${escapeHtml(dec.ganZhi)}大限 × ${yr.year} ${escapeHtml(yr.ganZhi)}</div>
+              <div class="png-mini-center-title">${escapeHtml(meta.fiveElementsClass)} · ${escapeHtml(meta.gender)}</div>
+              <div class="png-mini-center-sub">流四化：${this.horoscope.mutagenPaths.yearly.map((m) => `${m.starName}${m.type}`).join('・')}</div>
             </div>
           </div>
 
-          <!-- 5D Trait Bars -->
-          <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:24px;padding:18px;border-radius:14px;background:${bg};border:1px solid ${border};">
+          <div class="png-trait-row">
             ${d.radar.labels.map((lbl, i) => `
               <div>
-                <div style="font-size:11px;color:${textSub};margin-bottom:4px;">${lbl}</div>
-                <div style="font-family:'Noto Serif TC',serif;font-size:22px;font-weight:700;color:${accent};margin-bottom:6px;">${d.radar.values[i]}</div>
-                <div style="height:5px;border-radius:999px;background:${border};overflow:hidden;">
-                  <div style="height:100%;width:${d.radar.values[i]}%;background:${accent};"></div>
-                </div>
+                <div class="png-trait-label">${lbl}</div>
+                <div class="png-trait-val">${d.radar.values[i]}</div>
+                <svg class="png-trait-svg" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true">
+                  <rect x="0" y="0" width="100" height="5" rx="2.5" class="png-trait-track" />
+                  <rect x="0" y="0" width="${d.radar.values[i]}" height="5" rx="2.5" class="png-trait-fill" />
+                </svg>
               </div>
             `).join('')}
           </div>
 
-          <!-- Annual Do / Avoid Summary -->
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px;">
-            <div style="padding:18px;border-radius:14px;border:1px solid ${border};background:${bg};">
-              <div style="font-size:13px;font-weight:700;color:${lu};margin-bottom:10px;">● ${yr.year} 最值得推進的 3 件事</div>
-              ${d.doItems.map((x, idx) => `<div style="font-size:12.5px;line-height:1.65;margin-bottom:8px;">${idx + 1}. ${escapeHtml(x.title)}</div>`).join('')}
+          <div class="png-action-grid">
+            <div class="png-action-box">
+              <div class="png-action-title is-do">● ${yr.year} 最值得推進的 3 件事</div>
+              ${d.doItems.map((x, idx) => `<div class="png-action-line">${idx + 1}. ${escapeHtml(x.title)}</div>`).join('')}
             </div>
-            <div style="padding:18px;border-radius:14px;border:1px solid ${border};background:${bg};">
-              <div style="font-size:13px;font-weight:700;color:${ji};margin-bottom:10px;">● ${yr.year} 最該避開的 3 個慣性陷阱</div>
-              ${d.avoidItems.map((x, idx) => `<div style="font-size:12.5px;line-height:1.65;margin-bottom:8px;">${idx + 1}. ${escapeHtml(x.title)}</div>`).join('')}
+            <div class="png-action-box">
+              <div class="png-action-title is-avoid">● ${yr.year} 最該避開的 3 個慣性陷阱</div>
+              ${d.avoidItems.map((x, idx) => `<div class="png-action-line">${idx + 1}. ${escapeHtml(x.title)}</div>`).join('')}
             </div>
           </div>
 
-          <div style="display:flex;justify-content:space-between;font-size:11px;color:${textSub};padding-top:14px;border-top:1px solid ${border};">
+          <div class="png-poster-footer">
             <span>排盤核心：iztro v${escapeHtml(meta.iztroVersion)}（zh-TW） · 本報告僅供自我認識與策略參考</span>
             <span>星曜策・現代紫微星象儀</span>
           </div>
@@ -2329,6 +2436,7 @@ ${JSON.stringify(payload, null, 2)}
       </div>
     `;
 
+    document.documentElement.classList.add('is-exporting');
     try {
       if (this.cb.onToast) this.cb.onToast('正在產生高解析度 PNG 摘要長圖…');
       const canvas = await html2canvas(stageEl.firstElementChild, {
@@ -2345,6 +2453,7 @@ ${JSON.stringify(payload, null, 2)}
     } catch (err) {
       if (this.cb.onToast) this.cb.onToast(`PNG 匯出失敗：${err.message}`);
     } finally {
+      document.documentElement.classList.remove('is-exporting');
       stageEl.innerHTML = '';
     }
   }

@@ -1,8 +1,11 @@
 /**
  * app.js
  * Central reactive state coordinator for 星曜策 (Modern Zi Wei Dou Shu Astrolabe).
- * Connects astro-engine.js, chart-ui.js, and report-engine.js with localStorage persistence.
+ * Connects astro-engine.js, chart-ui.js, and lazily loaded knowledge-base/report-engine modules.
  */
+
+import '../css/tailwind.css';
+import '../css/theme.css';
 
 import {
   CHINESE_HOURS,
@@ -10,13 +13,20 @@ import {
   SECT_PRESETS,
   SAMPLE_PROFILES,
   LUNAR_DAY_NAMES,
+  HEAVENLY_STEMS_ORDER,
+  MUTAGEN_CANDIDATE_STARS,
+  STEM_MUTAGENS_BASE,
   ProfileStore,
+  RulesStore,
+  CustomMutagensStore,
   solarToLunar,
   lunarToSolar,
   getLunarYearMonths,
   getLunarMonthMaxDays,
   formatLunarDateLabel,
   previewCalendarConversion,
+  detectHistoricalDstHint,
+  shiftProfileShichen,
   encodeShareParams,
   decodeShareParams,
   padDateString,
@@ -25,17 +35,20 @@ import {
   resolveHoroscope,
 } from './astro-engine.js';
 import { ChartUI } from './chart-ui.js';
-import { ReportEngine } from './report-engine.js';
 import { GuideUI } from './guide-ui.js';
+import { translateRolePlainShort, translateRolePlainFull } from './plain-roles.js';
 
 const PREF_THEME_KEY = 'ziwei_theme_v1';
 const PREF_LAYOUT_KEY = 'ziwei_layout_v1';
 const PREF_DETAIL_KEY = 'ziwei_detail_mode_v1';
+const PREF_PLAIN_KEY = 'ziwei_plain_mode_v1';
 
 const state = {
   theme: 'dark',
   desktopLayout: 'split',
   chartDetailMode: 'aesthetic',
+  connMode: 'sanfang',
+  plainMode: false,
   mobileView: 'cards',
   mobileScale: 0.90,
   drawerOpen: false,
@@ -57,7 +70,60 @@ const state = {
 let chartUI = null;
 let reportEngine = null;
 let guideUI = null;
+let reportLoadPromise = null;
 let toastTimer = null;
+
+function ensureReportAndKnowledge() {
+  if (reportEngine) return Promise.resolve(reportEngine);
+  if (reportLoadPromise) return reportLoadPromise;
+
+  const container = document.getElementById('report-container');
+  if (container && !container.children.length) {
+    container.innerHTML = '<div class="surface-card p-8 text-center text-sm text-[var(--text-secondary)]">正在載入深度閱讀報告模組⋯</div>';
+  }
+
+  reportLoadPromise = Promise.all([
+    import('./knowledge-base.js'),
+    import('./report-engine.js'),
+  ])
+    .then(([kbMod, reportMod]) => {
+      if (chartUI) chartUI.setKnowledgeBase(kbMod);
+      reportEngine = new reportMod.ReportEngine(document.getElementById('report-container'), {
+        onToast: showToast,
+        onSelectMonth: (monthListIndex) => {
+          handleHoroscopeChange(
+            { mode: 'horoscope', selectedMonthIndex: monthListIndex, selectedDailyDate: null },
+            { scrollToTactical: true },
+          );
+        },
+        onSelectProblemPalace: (palaceName, sectionSelector) => {
+          if (state.chart && state.chart.palaceByName[palaceName]) {
+            const idx = state.chart.palaceByName[palaceName].index;
+            state.selectedPalaceIndex = idx;
+            if (chartUI) chartUI.selectPalace(idx, false);
+          }
+          if (state.desktopLayout === 'chart') applyDesktopLayout('split');
+          if (sectionSelector) {
+            setTimeout(() => {
+              document.querySelector(sectionSelector)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 60);
+          }
+        },
+      });
+      if (state.chart && state.horoscope) {
+        reportEngine.render(state.chart, state.horoscope, state.theme);
+      }
+      return reportEngine;
+    })
+    .catch((err) => {
+      reportLoadPromise = null;
+      console.error('[ZiWei Report Loader Error]', err);
+      showToast('深度報告模組載入失敗，請重新整理頁面');
+      return null;
+    });
+
+  return reportLoadPromise;
+}
 
 function showToast(message, options = {}) {
   const el = document.getElementById('app-toast');
@@ -97,9 +163,33 @@ function loadPrefs() {
     if (['split', 'chart', 'report'].includes(savedLayout)) state.desktopLayout = savedLayout;
     const savedDetail = localStorage.getItem(PREF_DETAIL_KEY);
     if (savedDetail === 'aesthetic' || savedDetail === 'pro') state.chartDetailMode = savedDetail;
+    state.plainMode = localStorage.getItem(PREF_PLAIN_KEY) === '1';
   } catch {
     // ignore storage restriction
   }
+}
+
+function applyConnMode(mode) {
+  state.connMode = mode === 'flying' ? 'flying' : 'sanfang';
+  document.querySelectorAll('[data-conn-mode]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.connMode === state.connMode);
+  });
+  if (chartUI) chartUI.setConnMode(state.connMode);
+}
+
+function applyPlainMode(enabled) {
+  state.plainMode = Boolean(enabled);
+  const btn = document.getElementById('btn-toggle-plain');
+  if (btn) {
+    btn.classList.toggle('is-active', state.plainMode);
+    btn.setAttribute('aria-pressed', String(state.plainMode));
+  }
+  try {
+    localStorage.setItem(PREF_PLAIN_KEY, state.plainMode ? '1' : '0');
+  } catch {
+    // ignore
+  }
+  if (chartUI) chartUI.setPlainMode(state.plainMode);
 }
 
 function applyTheme(theme, rerenderCharts = true) {
@@ -204,15 +294,17 @@ function populateStaticSelects() {
     `).join('');
   }
 
-  // City Presets grouped
+  // City Presets grouped (including custom longitude/UTC for overseas births)
   const citySel = document.getElementById('input-city');
   if (citySel) {
-    const groups = ['台灣主要縣市', '亞洲主要城市'];
+    const groups = ['台灣主要縣市', '亞洲主要城市', '自訂與海外'];
     citySel.innerHTML = groups.map((g) => `
       <optgroup label="${g}">
-        ${CITY_PRESETS.filter((c) => c.group === g).map((c) => `
-          <option value="${c.id}">${c.name}（${c.longitude}°E / UTC+${c.utcOffset}）</option>
-        `).join('')}
+        ${CITY_PRESETS.filter((c) => c.group === g).map((c) => (
+          c.id === 'custom'
+            ? `<option value="custom">${c.name}</option>`
+            : `<option value="${c.id}">${c.name}（${c.longitude}°E / UTC+${c.utcOffset}）</option>`
+        )).join('')}
       </optgroup>
     `).join('');
   }
@@ -365,7 +457,16 @@ function syncFormFromProfile(profile) {
   document.getElementById('input-hour').value = String(profile.timeIndex ?? 6);
   document.getElementById('input-fix-leap').checked = profile.fixLeap !== false;
   document.getElementById('input-sect').value = profile.sect || 'default';
+  const rules = RulesStore.get();
+  const ydEl = document.getElementById('input-year-divide');
+  const hdEl = document.getElementById('input-horoscope-divide');
+  const adEl = document.getElementById('input-age-divide');
+  if (ydEl) ydEl.value = profile.yearDivide || rules.yearDivide;
+  if (hdEl) hdEl.value = profile.horoscopeDivide || rules.horoscopeDivide;
+  if (adEl) adEl.value = profile.ageDivide || rules.ageDivide;
   document.getElementById('input-use-tst').checked = Boolean(profile.useTrueSolarTime);
+  const dstEl = document.getElementById('input-use-dst');
+  if (dstEl) dstEl.checked = Boolean(profile.isDst);
   document.getElementById('input-clock-time').value = profile.clockTime || '12:15';
   document.getElementById('input-city').value = profile.cityId || 'taipei';
   document.getElementById('input-longitude').value = String(profile.longitude ?? 121.56);
@@ -427,7 +528,11 @@ function readProfileFromForm() {
     isLeapMonth,
     fixLeap: document.getElementById('input-fix-leap').checked,
     sect: document.getElementById('input-sect').value || 'default',
+    yearDivide: document.getElementById('input-year-divide')?.value || 'normal',
+    horoscopeDivide: document.getElementById('input-horoscope-divide')?.value || 'normal',
+    ageDivide: document.getElementById('input-age-divide')?.value || 'normal',
     useTrueSolarTime: document.getElementById('input-use-tst').checked,
+    isDst: Boolean(document.getElementById('input-use-dst')?.checked),
     clockTime: document.getElementById('input-clock-time').value || '12:00',
     cityId: document.getElementById('input-city').value || 'taipei',
     longitude: Number(document.getElementById('input-longitude').value) || 121.56,
@@ -447,18 +552,88 @@ function updateSectDescription() {
 function updateTstPreview() {
   const enabled = document.getElementById('input-use-tst').checked;
   const box = document.getElementById('tst-preview-box');
+  const dstHintEl = document.getElementById('dst-historical-hint');
+  const isDst = Boolean(document.getElementById('input-use-dst')?.checked);
+  const cityId = document.getElementById('input-city')?.value || 'taipei';
   syncHourLockForTst();
-  if (!enabled || !box) return;
+  if (!enabled || !box) {
+    if (dstHintEl) dstHintEl.classList.add('hidden');
+    return;
+  }
   const solarDateStr = getEffectiveSolarDateFromForm();
   const clockTime = document.getElementById('input-clock-time').value || '12:00';
   const longitude = Number(document.getElementById('input-longitude').value) || 121.56;
   const utcOffset = Number(document.getElementById('input-utc').value) || 8;
+
+  if (dstHintEl) {
+    const hintMsg = !isDst ? detectHistoricalDstHint(solarDateStr, cityId) : null;
+    dstHintEl.textContent = hintMsg || '';
+    dstHintEl.classList.toggle('hidden', !hintMsg);
+  }
+
   try {
-    const res = calculateTrueSolarTime({ solarDateStr, clockTime, longitude, utcOffset });
-    box.innerHTML = `預覽校正：鐘錶 <strong>${res.originalDateStr} ${res.originalTimeStr}</strong> → 真太陽時 <strong>${res.adjustedDateStr} ${res.adjustedTimeStr}</strong>（經度差 ${res.lonDiffMinutes >= 0 ? '+' : ''}${res.lonDiffMinutes} 分，均時差 ${res.eotMinutes >= 0 ? '+' : ''}${res.eotMinutes} 分，合計 ${res.deltaMinutes >= 0 ? '+' : ''}${res.deltaMinutes} 分）→ 對應 <strong>${res.hourLabel}（${res.hourRange}）</strong>${res.dayShift !== 0 ? `〔跨日 ${res.dayShift > 0 ? '+1' : '-1'} 日〕` : ''}${res.adjustedTimeIndex === 12 ? '<span class="late-rat-pill">晚子時自動換日</span>' : ''}`;
+    const res = calculateTrueSolarTime({ solarDateStr, clockTime, longitude, utcOffset, isDst });
+    const hourSel = document.getElementById('input-hour');
+    if (hourSel) hourSel.value = String(res.adjustedTimeIndex);
+    const dstNote = res.isDst ? '夏令時 -60 分，' : '';
+    box.innerHTML = `預覽校正：鐘錶 <strong>${res.originalDateStr} ${res.originalTimeStr}</strong> → 真太陽時 <strong>${res.adjustedDateStr} ${res.adjustedTimeStr}</strong>（${dstNote}經度差 ${res.lonDiffMinutes >= 0 ? '+' : ''}${res.lonDiffMinutes} 分，均時差 ${res.eotMinutes >= 0 ? '+' : ''}${res.eotMinutes} 分，合計 ${res.deltaMinutes >= 0 ? '+' : ''}${res.deltaMinutes} 分）→ 對應 <strong>${res.hourLabel}（${res.hourRange}）</strong>${res.dayShift !== 0 ? `〔跨日 ${res.dayShift > 0 ? '+1' : '-1'} 日〕` : ''}${res.adjustedTimeIndex === 12 ? '<span class="late-rat-pill">晚子時自動換日</span>' : ''}`;
   } catch {
     box.textContent = '請輸入有效日期與經度以預覽真太陽時校正。';
   }
+}
+
+function updateShichenStepperBadge() {
+  const badge = document.getElementById('current-shichen-badge');
+  if (badge && state.chart) {
+    const hr = CHINESE_HOURS[state.chart.meta.timeIndex] || CHINESE_HOURS[6];
+    badge.textContent = hr.label;
+  }
+}
+
+function openCustomMutagensModal() {
+  const backdrop = document.getElementById('custom-mutagens-backdrop');
+  const tbody = document.getElementById('custom-mutagens-tbody');
+  const errEl = document.getElementById('custom-mutagens-error');
+  if (!backdrop || !tbody) return;
+  if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+  const table = CustomMutagensStore.getFullTable(document.getElementById('input-sect')?.value === 'custom' ? 'default' : (document.getElementById('input-sect')?.value || 'default'));
+  const starSet = new Set(['甲', '戊', '庚', '壬', '癸']);
+
+  const renderRows = (tbl) => {
+    tbody.innerHTML = HEAVENLY_STEMS_ORDER.map((stem) => {
+      const vals = tbl[stem] || STEM_MUTAGENS_BASE[stem];
+      const cells = ['祿', '權', '科', '忌'].map((mType, mIdx) => {
+        const opts = MUTAGEN_CANDIDATE_STARS.map((st) => `<option value="${st}" ${st === vals[mIdx] ? 'selected' : ''}>${st}</option>`).join('');
+        return `<td><select class="field-select !py-1 !px-2 !text-xs" data-cm-stem="${stem}" data-cm-idx="${mIdx}" aria-label="${stem}干化${mType}星曜">${opts}</select></td>`;
+      }).join('');
+      return `<tr><td class="font-serif-tc font-bold whitespace-nowrap">${stem}${starSet.has(stem) ? ' <span class="text-[var(--accent-primary-strong)]">★</span>' : ''}</td>${cells}</tr>`;
+    }).join('');
+  };
+  renderRows(table);
+
+  backdrop.querySelectorAll('[data-cm-preset]').forEach((btn) => {
+    btn.onclick = () => {
+      const presetId = btn.dataset.cmPreset;
+      const presetObj = {};
+      HEAVENLY_STEMS_ORDER.forEach((stem) => {
+        presetObj[stem] = [...((SECT_PRESETS[presetId] && SECT_PRESETS[presetId].mutagens[stem]) || STEM_MUTAGENS_BASE[stem])];
+      });
+      renderRows(presetObj);
+      if (errEl) errEl.classList.add('hidden');
+    };
+  });
+
+  backdrop.hidden = false;
+  backdrop.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => backdrop.classList.add('is-open'));
+}
+
+function closeCustomMutagensModal() {
+  const backdrop = document.getElementById('custom-mutagens-backdrop');
+  if (!backdrop) return;
+  backdrop.classList.remove('is-open');
+  backdrop.setAttribute('aria-hidden', 'true');
+  setTimeout(() => { backdrop.hidden = true; }, 160);
 }
 
 function getProfileDisplayMeta(p) {
@@ -650,13 +825,21 @@ function loadAndRenderProfile(profile, { resetHoroscope = false, resetSelectedPa
 
     syncFormFromProfile(state.profile);
     updateTopbarLabel();
+    updateShichenStepperBadge();
     renderSavedProfilesList();
 
     chartUI.render(state.chart, state.horoscope, {
       selectedPalaceIndex: state.selectedPalaceIndex,
       chartDetailMode: state.chartDetailMode,
+      connMode: state.connMode,
+      plainMode: state.plainMode,
+      hasUserProfiles: ProfileStore.list().length > 0,
     });
+    if (reportEngine) {
     reportEngine.render(state.chart, state.horoscope, state.theme);
+  } else {
+    ensureReportAndKnowledge();
+  }
   } catch (err) {
     showToast(`排盤失敗：${err.message}`);
     console.error('[ZiWei App Error]', err);
@@ -680,8 +863,15 @@ function handleHoroscopeChange(patch, uiOpts = {}) {
   chartUI.render(state.chart, state.horoscope, {
     selectedPalaceIndex: state.selectedPalaceIndex,
     chartDetailMode: state.chartDetailMode,
+    connMode: state.connMode,
+    plainMode: state.plainMode,
+    hasUserProfiles: ProfileStore.list().length > 0,
   });
-  reportEngine.render(state.chart, state.horoscope, state.theme);
+  if (reportEngine) {
+    reportEngine.render(state.chart, state.horoscope, state.theme);
+  } else {
+    ensureReportAndKnowledge();
+  }
 
   if (uiOpts.scrollToTactical && state.desktopLayout !== 'chart') {
     const targetId = uiOpts.focusDaily
@@ -702,8 +892,14 @@ function bindGlobalEvents() {
     if (e.key === 'Escape' && state.drawerOpen) toggleDrawer(false);
   });
 
-  document.getElementById('btn-topbar-copy-ai')?.addEventListener('click', () => {
-    if (reportEngine) reportEngine.copyFullAIPrompt();
+  document.getElementById('btn-topbar-copy-ai')?.addEventListener('click', async () => {
+    const engine = await ensureReportAndKnowledge();
+    if (engine) engine.copyFullAIPrompt();
+  });
+
+  document.getElementById('btn-copy-ai-mobile')?.addEventListener('click', async () => {
+    const engine = await ensureReportAndKnowledge();
+    if (engine) engine.copyFullAIPrompt();
   });
 
   document.getElementById('btn-toggle-theme')?.addEventListener('click', () => {
@@ -716,6 +912,82 @@ function bindGlobalEvents() {
 
   document.querySelectorAll('[data-detail-mode]').forEach((btn) => {
     btn.addEventListener('click', () => applyDetailMode(btn.dataset.detailMode));
+  });
+
+  document.querySelectorAll('[data-conn-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => applyConnMode(btn.dataset.connMode));
+  });
+
+  document.getElementById('btn-toggle-plain')?.addEventListener('click', () => {
+    applyPlainMode(!state.plainMode);
+    showToast(state.plainMode ? '已開啟「白話翻譯」宮職標籤模式' : '已切回傳統紫微宮職名稱');
+  });
+
+  // Rectification Shichen Stepper (◀ 上一時辰 / 下一時辰 ▶)
+  const stepShichen = (delta) => {
+    if (!state.profile) return;
+    const shifted = shiftProfileShichen(state.profile, delta);
+    loadAndRenderProfile(shifted, { resetHoroscope: false, resetSelectedPalace: false });
+    const hr = CHINESE_HOURS[state.chart.meta.timeIndex] || CHINESE_HOURS[0];
+    showToast(`定盤切換：${state.chart.meta.solarDate} ${hr.label}（${state.chart.meta.fiveElementsClass}）`);
+  };
+  document.getElementById('btn-prev-shichen')?.addEventListener('click', () => stepShichen(-1));
+  document.getElementById('btn-next-shichen')?.addEventListener('click', () => stepShichen(1));
+
+  // Custom Ten-Stem Mutagens Modal
+  document.getElementById('btn-edit-custom-mutagens')?.addEventListener('click', openCustomMutagensModal);
+  document.getElementById('btn-close-custom-mutagens')?.addEventListener('click', closeCustomMutagensModal);
+  document.getElementById('btn-cancel-custom-mutagens')?.addEventListener('click', closeCustomMutagensModal);
+  document.getElementById('custom-mutagens-backdrop')?.addEventListener('click', (e) => {
+    if (e.target.id === 'custom-mutagens-backdrop') closeCustomMutagensModal();
+  });
+  document.getElementById('btn-save-custom-mutagens')?.addEventListener('click', () => {
+    const tbody = document.getElementById('custom-mutagens-tbody');
+    const errEl = document.getElementById('custom-mutagens-error');
+    if (!tbody) return;
+    const table = {};
+    for (const stem of HEAVENLY_STEMS_ORDER) {
+      const selects = [0, 1, 2, 3].map((i) => tbody.querySelector(`[data-cm-stem="${stem}"][data-cm-idx="${i}"]`)?.value || '');
+      if (new Set(selects).size !== 4) {
+        if (errEl) {
+          errEl.textContent = `「${stem}」干的祿、權、科、忌出現重複星曜，請為四化選擇四顆不同星曜。`;
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+      table[stem] = selects;
+    }
+    const saved = CustomMutagensStore.save(table);
+    const sectSel = document.getElementById('input-sect');
+    if (sectSel) sectSel.value = 'custom';
+    updateSectDescription();
+    closeCustomMutagensModal();
+    const nextProfile = { ...readProfileFromForm(), sect: 'custom', customMutagens: saved };
+    loadAndRenderProfile(nextProfile, { resetHoroscope: false, resetSelectedPalace: false });
+    showToast('已儲存並套用自訂十干四化表');
+  });
+
+  // Divide Rules persistence (yearDivide / horoscopeDivide / ageDivide)
+  ['input-year-divide', 'input-horoscope-divide', 'input-age-divide'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', () => {
+      RulesStore.save({
+        yearDivide: document.getElementById('input-year-divide')?.value || 'normal',
+        horoscopeDivide: document.getElementById('input-horoscope-divide')?.value || 'normal',
+        ageDivide: document.getElementById('input-age-divide')?.value || 'normal',
+      });
+    });
+  });
+
+  document.getElementById('input-use-dst')?.addEventListener('change', () => {
+    updateTstPreview();
+    updateDateConvertHint();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const cm = document.getElementById('custom-mutagens-backdrop');
+      if (cm && !cm.hidden) closeCustomMutagensModal();
+    }
   });
 
   document.querySelectorAll('[data-mobile-view-btn]').forEach((btn) => {
@@ -813,29 +1085,43 @@ function bindGlobalEvents() {
     updateDateConvertHint();
   });
   document.getElementById('input-city')?.addEventListener('change', (e) => {
-    const city = CITY_PRESETS.find((c) => c.id === e.target.value);
-    if (city) {
-      document.getElementById('input-longitude').value = String(city.longitude);
-      document.getElementById('input-utc').value = String(city.utcOffset);
-      updateTstPreview();
-      updateDateConvertHint();
+    const cityId = e.target.value;
+    if (cityId !== 'custom') {
+      const city = CITY_PRESETS.find((c) => c.id === cityId);
+      if (city) {
+        document.getElementById('input-longitude').value = String(city.longitude);
+        document.getElementById('input-utc').value = String(city.utcOffset);
+      }
     }
+    updateTstPreview();
+    updateDateConvertHint();
   });
-  ['input-clock-time', 'input-longitude', 'input-utc'].forEach((id) => {
+  ['input-longitude', 'input-utc'].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', () => {
+      const citySel = document.getElementById('input-city');
+      if (citySel && citySel.value !== 'custom') citySel.value = 'custom';
       updateTstPreview();
       updateDateConvertHint();
     });
   });
+  document.getElementById('input-clock-time')?.addEventListener('input', () => {
+    updateTstPreview();
+    updateDateConvertHint();
+  });
 
-  // Privacy Share Link button
+  // Privacy Share Link button (uses URL #hash to prevent server log / Referer leakage + keeps view state)
   document.getElementById('btn-share-link')?.addEventListener('click', async () => {
     try {
       const draft = readProfileFromForm();
-      const qs = encodeShareParams(draft);
-      const url = `${window.location.origin}${window.location.pathname}?${qs}`;
+      const qs = encodeShareParams(draft, {
+        selectedYear: state.horoscopeOpts.selectedYear,
+        selectedMonthIndex: state.horoscopeOpts.selectedMonthIndex,
+        selectedDailyDate: state.horoscopeOpts.selectedDailyDate,
+        selectedPalaceIndex: state.selectedPalaceIndex,
+      });
+      const url = `${window.location.origin}${window.location.pathname}#${qs}`;
       await navigator.clipboard.writeText(url);
-      showToast('已複製隱私分享連結（已自動移除稱呼姓名）');
+      showToast('已複製隱私分享連結（#hash 傳遞，不含稱呼並保留當前運限與宮位）');
     } catch {
       showToast('複製失敗，請確認瀏覽器剪貼簿權限');
     }
@@ -904,12 +1190,14 @@ function bindGlobalEvents() {
   });
 
   // Export PNG & PDF (desktop + mobile buttons)
-  const triggerPng = () => {
+  const triggerPng = async () => {
     const stage = document.getElementById('png-export-stage');
-    if (reportEngine && stage) reportEngine.exportSummaryPng(stage, state.theme);
+    const engine = await ensureReportAndKnowledge();
+    if (engine && stage) engine.exportSummaryPng(stage, state.theme);
   };
-  const triggerPdf = () => {
-    if (reportEngine) reportEngine.triggerPrintPdf();
+  const triggerPdf = async () => {
+    const engine = await ensureReportAndKnowledge();
+    if (engine) engine.triggerPrintPdf();
   };
   document.getElementById('btn-export-png')?.addEventListener('click', triggerPng);
   document.getElementById('btn-export-png-mobile')?.addEventListener('click', triggerPng);
@@ -937,36 +1225,64 @@ function init() {
         const target = document.querySelector(hash);
         if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       },
+      onOpenCreateDrawer: () => {
+        toggleDrawer(true);
+        setTimeout(() => document.getElementById('input-nickname')?.focus(), 120);
+      },
+      translateRoleShort: translateRolePlainShort,
+      translateRoleFull: translateRolePlainFull,
     },
   );
-
-  reportEngine = new ReportEngine(document.getElementById('report-container'), {
-    onToast: showToast,
-    onSelectMonth: (monthListIndex) => {
-      handleHoroscopeChange(
-        { mode: 'horoscope', selectedMonthIndex: monthListIndex, selectedDailyDate: null },
-        { scrollToTactical: true },
-      );
-    },
-  });
 
   guideUI = new GuideUI();
 
   applyTheme(state.theme, false);
   applyDesktopLayout(state.desktopLayout);
   applyDetailMode(state.chartDetailMode);
+  applyConnMode(state.connMode);
+  applyPlainMode(state.plainMode);
   applyMobileView(state.mobileView);
   setMobileScale(state.mobileScale);
   bindGlobalEvents();
 
-  // Boot: Shared URL query params take priority -> saved profile -> Sample 1
-  const sharedProfile = decodeShareParams(window.location.search);
-  const initialProfile = sharedProfile || ProfileStore.getInitialProfile();
-  loadAndRenderProfile(initialProfile, { resetHoroscope: true });
+  // Boot: Shared URL #hash params (fallback to legacy ?search) take priority -> saved profile -> Sample 1
+  const applySharedProfile = (shared) => {
+    const vs = shared.viewState || {};
+    state.horoscopeOpts = {
+      mode: 'horoscope',
+      decadalStepIndex: null,
+      selectedYear: vs.selectedYear || new Date().getFullYear(),
+      selectedMonthIndex: vs.selectedMonthIndex !== null && vs.selectedMonthIndex !== undefined ? vs.selectedMonthIndex : null,
+      selectedDailyDate: vs.selectedDailyDate || null,
+    };
+    state.selectedPalaceIndex = vs.selectedPalaceIndex !== null && vs.selectedPalaceIndex !== undefined ? vs.selectedPalaceIndex : null;
+    loadAndRenderProfile(shared, {
+      resetHoroscope: false,
+      resetSelectedPalace: state.selectedPalaceIndex === null,
+    });
+  };
+
+  const sharedProfile = decodeShareParams(window.location.hash, window.location.search);
   if (sharedProfile) {
-    showToast('已載入分享連結的命盤（已移除個人稱呼）');
+    applySharedProfile(sharedProfile);
+    showToast('已載入分享連結的命盤與檢視狀態（已移除個人稱呼）');
   } else {
+    const initialProfile = ProfileStore.getInitialProfile();
+    loadAndRenderProfile(initialProfile, { resetHoroscope: true });
     guideUI.maybeStartOnboarding();
+  }
+
+  window.addEventListener('hashchange', () => {
+    const nextShared = decodeShareParams(window.location.hash, '');
+    if (nextShared) {
+      applySharedProfile(nextShared);
+      showToast('已更新為分享連結中的命盤與檢視狀態');
+    }
+  });
+
+  if ('serviceWorker' in navigator && import.meta.env?.PROD) {
+    const swUrl = new URL('./sw.js', window.location.href).pathname;
+    navigator.serviceWorker.register(swUrl).catch(() => {});
   }
 }
 

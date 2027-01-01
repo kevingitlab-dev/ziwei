@@ -3,25 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'sha256-UP0QZg7irvSMvOBz9mH2PIIE28+57UiavRfeVea0l3g=' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://api.openai.com https://api.anthropic.com https://openrouter.ai http://localhost:* http://127.0.0.1:*;" />
+  <meta name="theme-color" content="#0B0F19" />
   <title>星曜策｜現代紫微斗數星象儀與深度策略報告</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%230B0F19' stroke='%23D4AF37' stroke-width='2'/><path d='M16 5 L18.6 13.4 L27 16 L18.6 18.6 L16 27 L13.4 18.6 L5 16 L13.4 13.4 Z' fill='%23D4AF37'/></svg>" />
+  <meta name="description" content="視覺媲美現代星象儀的純前端紫微斗數排盤與白話深度策略報告，採用 iztro 繁體中文精準核心，支援三方四正、飛宮四化、真太陽時與夏令時校正、大限流年流月流日運限與隱私去識別化分享。" />
+  <meta property="og:title" content="星曜策｜現代紫微斗數星象儀與深度策略報告" />
+  <meta property="og:description" content="結合精準排盤與現代生涯策略顧問視角，提供三方四正互動星盤、白話四層轉譯深度報告與本機隱私命例管理。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="zh_TW" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="星曜策｜現代紫微斗數星象儀與深度策略報告" />
+  <meta name="twitter:description" content="精準紫微斗數排盤與白話深度策略報告，支援雙主題星盤、真太陽時校正與 AI 協作解盤。" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
 
   <!-- Google Fonts: Noto Serif TC + Noto Sans TC -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet" />
-
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-
-  <!-- Core Libraries (Locked: iztro zh-TW, Chart.js v4, html2canvas) -->
-  <script src="https://cdn.jsdelivr.net/npm/iztro/dist/iztro.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-
-  <!-- Custom Boutique Theme & Layout System -->
-  <link rel="stylesheet" href="./css/theme.css" />
 </head>
 <body>
   <!-- Sticky Top Navigation Bar -->
@@ -67,7 +66,7 @@
           <span class="hidden sm:inline">使用說明</span>
         </button>
 
-        <button type="button" id="btn-topbar-copy-ai" class="hidden xl:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="免金鑰一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製完整顧問 Prompt 與結構化盤面 JSON">複製 AI JSON</button>
+        <button type="button" id="btn-topbar-copy-ai" class="hidden md:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="免金鑰一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製給 AI 深度解盤">複製給 AI 深度解盤</button>
 
         <button type="button" id="btn-toggle-theme" class="btn-ghost rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium cursor-pointer" title="切換星夜鎏金／宣紙墨韻主題" aria-label="切換深色星夜鎏金與淺色宣紙墨韻主題">
           <span id="theme-toggle-label">宣紙墨韻</span>
@@ -162,15 +161,43 @@
               <span>進階設定：流派四化對照、閏月規則與真太陽時校正</span>
             </summary>
             <div class="mt-3 pt-3 border-t border-[var(--border-card)] space-y-4">
-              <!-- Sect Selector -->
+              <!-- Sect Selector + Custom Mutagens Button -->
               <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5">
                 <div class="md:col-span-5 min-w-0">
-                  <label class="field-label" for="input-sect">四化與安星流派</label>
+                  <div class="flex items-center justify-between gap-2 mb-[5px]">
+                    <label class="field-label !mb-0" for="input-sect">四化與安星流派</label>
+                    <button type="button" id="btn-edit-custom-mutagens" class="text-[0.68rem] font-semibold text-[var(--accent-primary-strong)] hover:underline cursor-pointer" aria-label="開啟自訂十干四化編輯彈窗">編輯十干四化</button>
+                  </div>
                   <select id="input-sect" class="field-select"></select>
                 </div>
                 <div class="md:col-span-7 min-w-0 flex flex-col justify-end gap-1">
                   <div class="text-[0.74rem] text-[var(--text-secondary)] leading-relaxed" id="sect-summary-text"></div>
                   <div class="text-[0.71rem] font-semibold text-[var(--accent-primary-strong)]" id="sect-scope-note"></div>
+                </div>
+              </div>
+
+              <!-- iztro Divide Rules (yearDivide / horoscopeDivide / ageDivide) -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[var(--border-card)]">
+                <div class="min-w-0">
+                  <label class="field-label" for="input-year-divide">年柱分界（yearDivide）</label>
+                  <select id="input-year-divide" class="field-select">
+                    <option value="normal">正月初一（預設）</option>
+                    <option value="exact">節氣立春交節</option>
+                  </select>
+                </div>
+                <div class="min-w-0">
+                  <label class="field-label" for="input-horoscope-divide">流年分界（horoscopeDivide）</label>
+                  <select id="input-horoscope-divide" class="field-select">
+                    <option value="normal">正月初一（預設）</option>
+                    <option value="exact">節氣立春交節</option>
+                  </select>
+                </div>
+                <div class="min-w-0">
+                  <label class="field-label" for="input-age-divide">歲數計算（ageDivide）</label>
+                  <select id="input-age-divide" class="field-select">
+                    <option value="normal">傳統虛歲（預設）</option>
+                    <option value="birthday">實歲／生日分界</option>
+                  </select>
                 </div>
               </div>
 
@@ -197,16 +224,26 @@
                     <input id="input-clock-time" type="time" class="field-input" value="12:15" />
                   </div>
                   <div class="lg:col-span-5 min-w-0">
-                    <label class="field-label" for="input-city">台灣／亞洲城市預設</label>
+                    <label class="field-label" for="input-city">台灣／亞洲城市預設（或自訂）</label>
                     <select id="input-city" class="field-select w-full"></select>
                   </div>
                   <div class="lg:col-span-2 min-w-0">
-                    <label class="field-label" for="input-longitude">東經（°E）</label>
-                    <input id="input-longitude" type="number" step="0.01" class="field-input" value="121.56" />
+                    <label class="field-label" for="input-longitude">經度（°E，負=西經）</label>
+                    <input id="input-longitude" type="number" min="-180" max="180" step="0.01" class="field-input" value="121.56" />
                   </div>
                   <div class="lg:col-span-2 min-w-0">
-                    <label class="field-label" for="input-utc">時區（UTC+）</label>
-                    <input id="input-utc" type="number" step="0.5" class="field-input" value="8" />
+                    <label class="field-label" for="input-utc">時區（UTC）</label>
+                    <input id="input-utc" type="number" min="-12" max="14" step="0.25" class="field-input" value="8" />
+                  </div>
+                  <div class="sm:col-span-2 lg:col-span-12 space-y-1.5">
+                    <label class="inline-flex items-start gap-2 text-xs text-[var(--text-primary)] cursor-pointer">
+                      <input id="input-use-dst" type="checkbox" class="accent-[var(--accent-primary)] w-4 h-4 mt-0.5 flex-shrink-0" />
+                      <span>
+                        <strong class="font-semibold">出生當時實施夏令時間／日光節約時間（-60 分鐘）</strong>
+                        <span class="block text-[0.7rem] text-[var(--text-secondary)] mt-0.5">參考歷史年份：台灣（1945–1961、1974–1975、1979）、中國大陸（1986–1991）。</span>
+                      </span>
+                    </label>
+                    <div id="dst-historical-hint" class="hidden text-[0.72rem] px-3 py-1.5 rounded-lg bg-[var(--mutagen-quan-bg)] border border-[var(--mutagen-quan-border)] text-[var(--mutagen-quan-text)]"></div>
                   </div>
                   <div id="tst-preview-box" class="sm:col-span-2 lg:col-span-12 text-xs px-3 py-2 rounded-lg bg-[var(--accent-secondary-soft)] border border-[var(--mutagen-ke-border)] text-[var(--text-primary)]"></div>
                 </div>
@@ -253,12 +290,29 @@
     <section id="astrolabe-pane" data-mobile-view="cards" class="flex flex-col gap-3 min-w-0">
       <!-- Chart Toolbar -->
       <div class="flex flex-wrap items-center justify-between gap-2 px-1 no-print">
-        <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5 flex-wrap">
           <div class="seg-group" role="group" aria-label="資訊顯示層級">
             <button type="button" class="seg-btn is-active" data-detail-mode="aesthetic" aria-label="切換至美學閱讀精簡模式">美學閱讀</button>
             <button type="button" class="seg-btn" data-detail-mode="pro" aria-label="切換至專業全盤完整模式">專業全盤</button>
           </div>
-          <span class="hidden sm:inline text-[0.72rem] text-[var(--text-secondary)]">點擊或懸停任一宮位檢視三方四正</span>
+          <div class="seg-group" role="group" aria-label="宮位連線模式">
+            <button type="button" class="seg-btn is-active" data-conn-mode="sanfang" aria-label="切換至三方四正連線模式">三方四正</button>
+            <button type="button" class="seg-btn" data-conn-mode="flying" aria-label="切換至點擊宮位飛宮四化模式">飛宮四化</button>
+          </div>
+          <button type="button" id="btn-toggle-plain" class="btn-ghost rounded-xl px-2.5 py-1 text-[0.72rem] font-medium cursor-pointer" aria-pressed="false" aria-label="切換宮職標籤白話翻譯模式">白話翻譯</button>
+        </div>
+
+        <!-- Rectification Shichen Stepper -->
+        <div class="shichen-stepper" role="group" aria-label="定盤時辰微調">
+          <button type="button" id="btn-prev-shichen" class="shichen-step-btn" title="往前退一時辰（自動處理早晚子時跨日）" aria-label="切換至上一時辰">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+            <span>上一時辰</span>
+          </button>
+          <span id="current-shichen-badge" class="text-[0.7rem] font-semibold px-1.5 text-[var(--accent-primary-strong)] tabular-nums">午時</span>
+          <button type="button" id="btn-next-shichen" class="shichen-step-btn" title="往後進一時辰（自動處理早晚子時跨日）" aria-label="切換至下一時辰">
+            <span>下一時辰</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
         </div>
 
         <!-- Mobile Dual View Switcher & Zoom -->
@@ -309,8 +363,9 @@
     <!-- Right / Bottom Pane: Magazine-Grade 5-Chapter Deep Reading Report -->
     <section id="report-pane" class="min-w-0">
       <div class="flex sm:hidden gap-2 mb-3 no-print">
-        <button type="button" id="btn-export-png-mobile" class="btn-ghost flex-1 rounded-xl py-2 text-xs font-medium cursor-pointer" aria-label="下載摘要 PNG 長圖">下載摘要 PNG</button>
-        <button type="button" id="btn-export-pdf-mobile" class="btn-primary flex-1 rounded-xl py-2 text-xs cursor-pointer" aria-label="匯出宣紙 PDF 報告">匯出宣紙 PDF</button>
+        <button type="button" id="btn-export-png-mobile" class="btn-ghost flex-1 rounded-xl py-2 text-xs font-medium cursor-pointer" aria-label="下載摘要 PNG 長圖">下載 PNG</button>
+        <button type="button" id="btn-export-pdf-mobile" class="btn-primary flex-1 rounded-xl py-2 text-xs cursor-pointer" aria-label="匯出宣紙 PDF 報告">匯出 PDF</button>
+        <button type="button" id="btn-copy-ai-mobile" class="btn-ghost flex-1 rounded-xl py-2 text-xs font-medium cursor-pointer" aria-label="複製給 AI 深度解盤">給 AI 解盤</button>
       </div>
       <div id="report-container"></div>
     </section>
@@ -321,6 +376,42 @@
     <p class="font-serif-tc text-[var(--text-secondary)] mb-1">星曜策 · 現代紫微斗數星象儀與白話策略閱讀報告</p>
     <p>排盤核心由 <a href="https://github.com/SylarLong/iztro" target="_blank" rel="noopener noreferrer" class="underline hover:text-[var(--accent-primary-strong)]">iztro</a> 開源庫提供（固定繁體中文 zh-TW）｜所有命例僅存於瀏覽器本機，API Key 預設僅存當次分頁｜本報告內容僅供自我覺察與決策參考</p>
   </footer>
+
+  <!-- Custom Ten-Stem Mutagens Editor Modal -->
+  <div id="custom-mutagens-backdrop" class="help-modal-backdrop no-print" hidden aria-hidden="true">
+    <div id="custom-mutagens-modal" class="help-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="custom-mutagens-title">
+      <div class="help-modal-header">
+        <div>
+          <div class="text-[0.68rem] font-bold tracking-widest text-[var(--accent-primary-strong)] uppercase">CUSTOM TEN-STEM MUTAGENS</div>
+          <h2 id="custom-mutagens-title" class="font-serif-tc font-bold text-lg text-[var(--text-primary)] mt-0.5">自訂十干四化表（僅存本機）</h2>
+        </div>
+        <button type="button" id="btn-close-custom-mutagens" class="btn-ghost rounded-full w-8 h-8 inline-flex items-center justify-center cursor-pointer flex-shrink-0" aria-label="關閉自訂十干四化視窗">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="help-tablist justify-between">
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" class="help-tab-btn" data-cm-preset="default" aria-label="套用三合主流派四化預設">套用三合預設</button>
+          <button type="button" class="help-tab-btn" data-cm-preset="zhongzhou" aria-label="套用中州派四化預設">套用中州預設</button>
+          <button type="button" class="help-tab-btn" data-cm-preset="beipai" aria-label="套用北派四化預設">套用北派預設</button>
+        </div>
+      </div>
+      <div class="help-modal-body">
+        <p class="text-xs text-[var(--text-secondary)] mb-3">標註 <span class="text-[var(--accent-primary-strong)] font-semibold">★</span> 為各派最常調整之天干（甲、戊、庚、壬、癸）。同一天干的祿、權、科、忌不可重複指定同一顆星曜。</p>
+        <div id="custom-mutagens-error" class="hidden mb-3 text-xs px-3 py-2 rounded-lg bg-[var(--mutagen-ji-bg)] border border-[var(--mutagen-ji-border)] text-[var(--mutagen-ji-text)]"></div>
+        <div class="data-table-wrap">
+          <table class="data-table !min-w-[460px]">
+            <thead><tr><th>天干</th><th>化祿</th><th>化權</th><th>化科</th><th>化忌</th></tr></thead>
+            <tbody id="custom-mutagens-tbody"></tbody>
+          </table>
+        </div>
+        <div class="flex justify-end gap-2 mt-4">
+          <button type="button" id="btn-cancel-custom-mutagens" class="btn-ghost rounded-xl px-4 py-2 text-xs font-medium cursor-pointer" aria-label="取消編輯自訂十干四化">取消</button>
+          <button type="button" id="btn-save-custom-mutagens" class="btn-primary rounded-xl px-5 py-2 text-xs font-semibold cursor-pointer" aria-label="儲存並套用自訂十干四化表">儲存並套用</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Off-screen High-DPI PNG Summary Export Stage -->
   <div id="png-export-stage" aria-hidden="true"></div>

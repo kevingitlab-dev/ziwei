@@ -1,0 +1,19 @@
+{
+  "name": "星曜策｜現代紫微斗數星象儀與深度策略報告",
+  "short_name": "星曜策",
+  "description": "純前端紫微斗數排盤與白話深度策略報告，支援離線排盤、真太陽時與夏令時校正、三方四正與飛宮四化互動。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0B0F19",
+  "theme_color": "#0B0F19",
+  "lang": "zh-Hant-TW",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

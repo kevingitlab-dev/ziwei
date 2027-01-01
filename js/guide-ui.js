@@ -142,7 +142,7 @@ function buildHelpModalMarkup() {
                   </div>
                   <div class="help-glossary-row">
                     <span class="self-mutagen-chip is-inward">↓向祿/權/科/忌</span>
-                    <div class="text-xs text-[var(--text-secondary)]"><strong class="text-[var(--text-primary)]">向心四化（↓）：</strong>對宮飛化射入本宮，代表外部環境與對宮互動會主動把此類能量牽引進來。</div>
+                    <div class="text-xs text-[var(--text-secondary)]"><strong class="text-[var(--text-primary)]">向心自化（↓）：</strong>標示於<strong>發射宮</strong>，表示本宮宮干化祿／權／科／忌射入對宮；懸停或點擊可於星盤繪製指向對宮之虛線箭頭。</div>
                   </div>
                   <div class="help-glossary-row">
                     <span class="inline-flex gap-1"><span class="seal-badge">因</span><span class="seal-badge">身</span></span>

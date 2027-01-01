@@ -1661,3 +1661,9 @@ export const DAILY_PALACE_TACTICS = {
     avoidTip: '避免憑印象略過文件細則，或因急著反駁權威意見引發不必要摩擦。',
   },
 };
+
+export {
+  PLAIN_SCOPE_ROLE_MAP,
+  translateRolePlainShort,
+  translateRolePlainFull,
+} from './plain-roles.js';

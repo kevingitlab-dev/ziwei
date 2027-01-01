@@ -1,3 +1,5 @@
+import * as iztroPkg from 'iztro';
+
 /**
  * astro-engine.js
  * Precision Zi Wei Dou Shu astrolabe engine wrapping `iztro` ('zh-TW').
@@ -147,7 +149,17 @@ export const CITY_PRESETS = [
   { id: 'beijing', name: '北京', group: '亞洲主要城市', longitude: 116.41, utcOffset: 8 },
   { id: 'chengdu', name: '成都', group: '亞洲主要城市', longitude: 104.07, utcOffset: 8 },
   { id: 'guangzhou', name: '廣州', group: '亞洲主要城市', longitude: 113.26, utcOffset: 8 },
+  { id: 'custom', name: '自訂經度／UTC 時區（海外出生地）', group: '自訂與海外', longitude: 121.56, utcOffset: 8 },
 ];
+
+export const HEAVENLY_STEMS_ORDER = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸'];
+
+export const MUTAGEN_CANDIDATE_STARS = [
+  '紫微', '天機', '太陽', '武曲', '天同', '廉貞', '天府',
+  '太陰', '貪狼', '巨門', '天相', '天梁', '七殺', '破軍',
+  '左輔', '右弼', '文昌', '文曲',
+];
+const MUTAGEN_STAR_WHITELIST = new Set(MUTAGEN_CANDIDATE_STARS);
 
 /**
  * Standard 10 Heavenly Stems Four Mutagens table [祿, 權, 科, 忌].
@@ -393,8 +405,92 @@ export const SECT_PRESETS = {
     mutagens: {
       '庚': ['太陽', '武曲', '天同', '太陰'],
     },
-    summary: '保留標準安星並將庚干調整為「陽武同陰」（天同化科、太陰化忌），另於盤面顯示「來因」與「自化 ↑ / ↓」標記。',
-    scopeNote: '實際生效範圍：庚干四化表＋盤面來因宮／離心自化(↑)／向心四化(↓)標示。',
+    summary: '保留標準安星並將庚干調整為「陽武同陰」（天同化科、太陰化忌），另於盤面顯示「來因」與「↑離心／↓向心」標記。',
+    scopeNote: '實際生效範圍：庚干四化表＋盤面來因宮／離心自化(↑)／向心自化(↓射入對宮)標示。',
+  },
+  custom: {
+    id: 'custom',
+    label: '自訂十干四化（命理師微調）',
+    shortLabel: '自訂四化',
+    algorithm: 'default',
+    mutagens: {},
+    summary: '可自由微調甲～癸任一天干之祿權科忌星曜（特別適合甲、戊、庚、壬、癸干各派比較），儲存於瀏覽器本機。',
+    scopeNote: '實際生效範圍：套用您於「編輯十干四化」儲存的自訂四化表。',
+  },
+};
+
+const RULES_STORAGE_KEY = 'ziwei_astro_divide_v1';
+const CUSTOM_MUTAGENS_STORAGE_KEY = 'ziwei_custom_mutagens_v1';
+
+export const DEFAULT_DIVIDE_RULES = {
+  yearDivide: 'normal',
+  horoscopeDivide: 'normal',
+  ageDivide: 'normal',
+};
+
+function sanitizeDivideRules(raw = {}) {
+  return {
+    yearDivide: raw.yearDivide === 'exact' ? 'exact' : 'normal',
+    horoscopeDivide: raw.horoscopeDivide === 'exact' ? 'exact' : 'normal',
+    ageDivide: raw.ageDivide === 'birthday' ? 'birthday' : 'normal',
+  };
+}
+
+function sanitizeCustomMutagens(raw = {}) {
+  const clean = {};
+  if (!raw || typeof raw !== 'object') return clean;
+  HEAVENLY_STEMS_ORDER.forEach((stem) => {
+    const arr = raw[stem];
+    if (Array.isArray(arr) && arr.length === 4 && arr.every((s) => MUTAGEN_STAR_WHITELIST.has(s))) {
+      if (new Set(arr).size === 4) {
+        clean[stem] = [...arr];
+      }
+    }
+  });
+  return clean;
+}
+
+export const RulesStore = {
+  get() {
+    const raw = readRawStorage(RULES_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_DIVIDE_RULES };
+    try {
+      return sanitizeDivideRules(JSON.parse(raw));
+    } catch {
+      return { ...DEFAULT_DIVIDE_RULES };
+    }
+  },
+  save(rules) {
+    const clean = sanitizeDivideRules(rules);
+    writeRawStorage(RULES_STORAGE_KEY, JSON.stringify(clean));
+    return clean;
+  },
+};
+
+export const CustomMutagensStore = {
+  get() {
+    const raw = readRawStorage(CUSTOM_MUTAGENS_STORAGE_KEY);
+    if (!raw) return {};
+    try {
+      return sanitizeCustomMutagens(JSON.parse(raw));
+    } catch {
+      return {};
+    }
+  },
+  getFullTable(baseSectId = 'default') {
+    const saved = this.get();
+    const out = {};
+    HEAVENLY_STEMS_ORDER.forEach((stem) => {
+      out[stem] = saved[stem]
+        ? [...saved[stem]]
+        : [...((SECT_PRESETS[baseSectId] && SECT_PRESETS[baseSectId].mutagens[stem]) || STEM_MUTAGENS_BASE[stem])];
+    });
+    return out;
+  },
+  save(table) {
+    const clean = sanitizeCustomMutagens(table);
+    writeRawStorage(CUSTOM_MUTAGENS_STORAGE_KEY, JSON.stringify(clean));
+    return clean;
   },
 };
 
@@ -402,9 +498,16 @@ export const SECT_PRESETS = {
  * Get the 4 mutagens [祿, 權, 科, 忌] for a given Heavenly Stem under the active sect.
  * @param {string} stem
  * @param {string} sectId
+ * @param {object|null} customOverrides
  * @returns {string[]}
  */
-export function getStemMutagens(stem, sectId = 'default') {
+export function getStemMutagens(stem, sectId = 'default', customOverrides = null) {
+  if (sectId === 'custom') {
+    const merged = customOverrides || CustomMutagensStore.get();
+    if (merged && Array.isArray(merged[stem]) && merged[stem].length === 4) {
+      return [...merged[stem]];
+    }
+  }
   const sect = SECT_PRESETS[sectId] || SECT_PRESETS.default;
   if (sect.mutagens && sect.mutagens[stem]) {
     return [...sect.mutagens[stem]];
@@ -455,9 +558,10 @@ export const SAMPLE_PROFILES = [
 ];
 
 function getIztro() {
-  const lib = globalThis.iztro;
+  const bundled = iztroPkg?.astro ? iztroPkg : (iztroPkg?.default?.astro ? iztroPkg.default : null);
+  const lib = bundled || globalThis.iztro;
   if (!lib || !lib.astro) {
-    throw new Error('找不到 iztro 排盤核心，請確認網路連線並重新載入頁面。');
+    throw new Error('找不到 iztro 排盤核心，請確認套件已正確載入並重新整理頁面。');
   }
   return lib;
 }
@@ -501,10 +605,36 @@ export function hourToTimeIndex(hour) {
 }
 
 /**
- * Astronomical True Solar Time calibration using longitude offset and Equation of Time.
+ * Detect whether a solar date falls within historical Taiwan or Mainland China Daylight Saving Time ranges.
+ */
+export function detectHistoricalDstHint(solarDateStr, cityId = 'taipei') {
+  const normalized = padDateString(solarDateStr);
+  const parts = normalized.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  const [y, m] = parts;
+  const isSummer = m >= 4 && m <= 9;
+  if (!isSummer) return null;
+
+  const isChinaCity = ['shanghai', 'beijing', 'chengdu', 'guangzhou'].includes(cityId);
+  const isTaiwanCity = !isChinaCity && cityId !== 'custom' && !['hong_kong', 'macau', 'singapore', 'kuala_lumpur', 'tokyo', 'osaka', 'seoul'].includes(cityId);
+
+  const inTaiwanDst = (y >= 1945 && y <= 1961) || y === 1974 || y === 1975 || y === 1979;
+  const inChinaDst = y >= 1986 && y <= 1991;
+
+  if (inTaiwanDst && (isTaiwanCity || cityId === 'custom')) {
+    return `提醒：${y} 年台灣曾於夏季實施夏令時間（日光節約時間），若出生證明為當時鐘錶時間，建議確認是否勾選「夏令時間（-60 分鐘）」。`;
+  }
+  if (inChinaDst && (isChinaCity || cityId === 'custom')) {
+    return `提醒：${y} 年中國大陸曾於夏季實施夏令時間（1986–1991），若為當時鐘錶時間，建議確認是否勾選「夏令時間（-60 分鐘）」。`;
+  }
+  return null;
+}
+
+/**
+ * Astronomical True Solar Time calibration using DST (-60m), longitude offset, and Equation of Time.
  * Handles midnight crossover and early/late Rat hour switching cleanly.
  */
-export function calculateTrueSolarTime({ solarDateStr, clockTime = '12:00', longitude = 121.56, utcOffset = 8 }) {
+export function calculateTrueSolarTime({ solarDateStr, clockTime = '12:00', longitude = 121.56, utcOffset = 8, isDst = false }) {
   const normalizedDate = padDateString(solarDateStr);
   const [y, m, d] = normalizedDate.split('-').map(Number);
   const [hh, mm] = String(clockTime || '12:00').split(':').map((v) => Number(v) || 0);
@@ -517,7 +647,8 @@ export function calculateTrueSolarTime({ solarDateStr, clockTime = '12:00', long
   const eotMinutes = 9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
   const meridian = Number(utcOffset) * 15;
   const lonDiffMinutes = (Number(longitude) - meridian) * 4;
-  const totalDeltaMinutes = lonDiffMinutes + eotMinutes;
+  const dstOffsetMinutes = isDst ? -60 : 0;
+  const totalDeltaMinutes = dstOffsetMinutes + lonDiffMinutes + eotMinutes;
 
   const baseUtcMs = Date.UTC(y, m - 1, d, hh, mm, 0);
   const adjustedDateObj = new Date(baseUtcMs + Math.round(totalDeltaMinutes * 60000));
@@ -543,11 +674,94 @@ export function calculateTrueSolarTime({ solarDateStr, clockTime = '12:00', long
     hourRange: hourInfo.range,
     longitude: Number(longitude),
     utcOffset: Number(utcOffset),
+    isDst: Boolean(isDst),
+    dstOffsetMinutes,
     lonDiffMinutes: Number(lonDiffMinutes.toFixed(1)),
     eotMinutes: Number(eotMinutes.toFixed(1)),
     deltaMinutes: Number(totalDeltaMinutes.toFixed(1)),
     dayShift,
   };
+}
+
+/**
+ * Shift a profile forward (+1) or backward (-1) by one Chinese double-hour (shichen) for chart rectification.
+ * Handles chronological early-Rat (0) <-> late-Rat (12) midnight rollover cleanly.
+ */
+export function shiftProfileShichen(profile, delta = 1) {
+  const step = delta >= 0 ? 1 : -1;
+  const next = { ...profile };
+
+  const addSolarDays = (solarStr, days) => {
+    const [y, m, d] = padDateString(solarStr).split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + days));
+    return `${String(dt.getUTCFullYear()).padStart(4, '0')}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+  };
+
+  if (next.useTrueSolarTime) {
+    const baseSolar = next.calendarType === 'lunar'
+      ? lunarToSolar({
+          lunarYear: Number(next.dateStr.split('-')[0]),
+          lunarMonth: Number(next.dateStr.split('-')[1]),
+          lunarDay: Number(next.dateStr.split('-')[2]),
+          isLeap: Boolean(next.isLeapMonth),
+        }).solarDateStr
+      : padDateString(next.dateStr);
+    const [y, m, d] = baseSolar.split('-').map(Number);
+    const [hh, mm] = String(next.clockTime || '12:00').split(':').map((v) => Number(v) || 0);
+    const shifted = new Date(Date.UTC(y, m - 1, d, hh + step * 2, mm, 0));
+    const newSolar = `${String(shifted.getUTCFullYear()).padStart(4, '0')}-${String(shifted.getUTCMonth() + 1).padStart(2, '0')}-${String(shifted.getUTCDate()).padStart(2, '0')}`;
+    const newClock = `${String(shifted.getUTCHours()).padStart(2, '0')}:${String(shifted.getUTCMinutes()).padStart(2, '0')}`;
+    next.clockTime = newClock;
+    if (next.calendarType === 'lunar') {
+      const l = solarToLunar(newSolar, 6);
+      next.dateStr = `${String(l.lunarYear).padStart(4, '0')}-${String(l.lunarMonth).padStart(2, '0')}-${String(l.lunarDay).padStart(2, '0')}`;
+      next.isLeapMonth = Boolean(l.isLeap);
+    } else {
+      next.dateStr = newSolar;
+    }
+    const tst = calculateTrueSolarTime({
+      solarDateStr: newSolar,
+      clockTime: newClock,
+      longitude: Number(next.longitude ?? 121.56),
+      utcOffset: Number(next.utcOffset ?? 8),
+      isDst: Boolean(next.isDst),
+    });
+    next.timeIndex = tst.adjustedTimeIndex;
+    return next;
+  }
+
+  let dayShift = 0;
+  let nextTimeIndex = Number(next.timeIndex) || 0;
+  if (step === 1) {
+    if (nextTimeIndex === 12) {
+      nextTimeIndex = 0;
+      dayShift = 1;
+    } else {
+      nextTimeIndex += 1;
+    }
+  } else {
+    if (nextTimeIndex === 0) {
+      nextTimeIndex = 12;
+      dayShift = -1;
+    } else {
+      nextTimeIndex -= 1;
+    }
+  }
+  next.timeIndex = nextTimeIndex;
+
+  if (dayShift !== 0) {
+    if (next.calendarType === 'lunar') {
+      const [ly, lm, ld] = padDateString(next.dateStr).split('-').map(Number);
+      const baseSolar = lunarToSolar({ lunarYear: ly, lunarMonth: lm, lunarDay: ld, isLeap: Boolean(next.isLeapMonth) }).solarDateStr;
+      const newSolar = addSolarDays(baseSolar, dayShift);
+      const newLunar = solarToLunar(newSolar, 6);
+      next.dateStr = `${String(newLunar.lunarYear).padStart(4, '0')}-${String(newLunar.lunarMonth).padStart(2, '0')}-${String(newLunar.lunarDay).padStart(2, '0')}`;
+      next.isLeapMonth = Boolean(newLunar.isLeap);
+    } else {
+      next.dateStr = addSolarDays(next.dateStr, dayShift);
+    }
+  }
+  return next;
 }
 
 function normalizeStar(star, extra = {}) {
@@ -579,19 +793,26 @@ function findStarPalaceIndex(palaces, starName) {
 }
 
 /**
- * Apply sect configuration cleanly before invoking iztro.
- * @param {string} sectId
+ * Apply sect and divide-rule configuration cleanly before invoking iztro.
  */
-function applySectConfig(sectId) {
+function applySectConfig(sectId, rulesConfig = null, customMutagens = null) {
   const { astro } = getIztro();
   const sect = SECT_PRESETS[sectId] || SECT_PRESETS.default;
+  const rules = sanitizeDivideRules(rulesConfig || RulesStore.get());
+  const mutagens = sectId === 'custom'
+    ? sanitizeCustomMutagens(customMutagens || CustomMutagensStore.get())
+    : (sect.mutagens || {});
+
   astro.resetConfig();
   astro.config({
     language: 'zh-TW',
     algorithm: sect.algorithm,
-    mutagens: sect.mutagens || {},
+    mutagens,
+    yearDivide: rules.yearDivide,
+    horoscopeDivide: rules.horoscopeDivide,
+    ageDivide: rules.ageDivide,
   });
-  return sect;
+  return { sect, rules, mutagens };
 }
 
 /**
@@ -612,7 +833,16 @@ export function generateChart(profileInput = {}) {
   profile.isLeapMonth = Boolean(profile.isLeapMonth);
   profile.sect = SECT_PRESETS[profile.sect] ? profile.sect : 'default';
 
-  const sectInfo = applySectConfig(profile.sect);
+  const storedRules = RulesStore.get();
+  profile.yearDivide = profile.yearDivide || storedRules.yearDivide;
+  profile.horoscopeDivide = profile.horoscopeDivide || storedRules.horoscopeDivide;
+  profile.ageDivide = profile.ageDivide || storedRules.ageDivide;
+  profile.isDst = Boolean(profile.isDst);
+
+  const activeCustomMutagens = profile.sect === 'custom'
+    ? (profile.customMutagens || CustomMutagensStore.get())
+    : null;
+  const { sect: sectInfo, rules: divideRules } = applySectConfig(profile.sect, profile, activeCustomMutagens);
 
   let effectiveDateStr = profile.dateStr;
   let effectiveTimeIndex = profile.timeIndex;
@@ -637,6 +867,7 @@ export function generateChart(profileInput = {}) {
       clockTime: profile.clockTime || '12:00',
       longitude: Number(profile.longitude ?? 121.56),
       utcOffset: Number(profile.utcOffset ?? 8),
+      isDst: Boolean(profile.isDst),
     });
     effectiveDateStr = trueSolarInfo.adjustedDateStr;
     effectiveTimeIndex = trueSolarInfo.adjustedTimeIndex;
@@ -715,6 +946,8 @@ export function generateChart(profileInput = {}) {
         allIndices: [p.index, oppositeIndex, wealthIndex, careerIndex],
       },
       flyingMutagens: [],
+      outwardSelfMutagens: [],
+      centripetalMutagens: [],
       selfMutagens: [],
       inwardMutagens: [],
     };
@@ -769,7 +1002,7 @@ export function generateChart(profileInput = {}) {
     });
 
     // Compute flying mutagens from this palace's Heavenly Stem
-    const stemStars = getStemMutagens(p.heavenlyStem, profile.sect);
+    const stemStars = getStemMutagens(p.heavenlyStem, profile.sect, activeCustomMutagens);
     p.flyingMutagens = MUTAGEN_TYPES.map((mType, mIdx) => {
       const starName = stemStars[mIdx] || '';
       const targetIndex = findStarPalaceIndex(palaces, starName);
@@ -792,12 +1025,31 @@ export function generateChart(profileInput = {}) {
     });
   });
 
-  // Third pass: compute Northern-sect centrifugal self-mutagens (↑) & centripetal inward mutagens (↓)
+  // Third pass: Northern-sect self-mutagens marked on the EMITTING palace:
+  // - outwardSelfMutagens (↑): this palace's stem mutates a star IN THIS palace
+  // - centripetalMutagens (↓): this palace's stem mutates a star INTO the OPPOSITE palace
   palaces.forEach((p) => {
-    p.selfMutagens = p.flyingMutagens
+    p.outwardSelfMutagens = p.flyingMutagens
       .filter((f) => f.isSelfMutagen)
-      .map((f) => ({ type: f.type, starName: f.starName }));
+      .map((f) => ({ type: f.type, starName: f.starName, fromStem: p.heavenlyStem }));
+    p.selfMutagens = p.outwardSelfMutagens; // alias for backward compatibility
+
     const opp = palaces[p.oppositeIndex];
+    p.centripetalMutagens = opp
+      ? p.flyingMutagens
+        .filter((f) => f.targetPalaceIndex === p.oppositeIndex)
+        .map((f) => ({
+          type: f.type,
+          starName: f.starName,
+          fromStem: p.heavenlyStem,
+          fromPalaceIndex: p.index,
+          fromPalaceTitle: p.title,
+          targetPalaceIndex: p.oppositeIndex,
+          targetPalaceTitle: opp.title,
+        }))
+      : [];
+
+    // Keep legacy inwardMutagens array for backward inspection
     p.inwardMutagens = opp
       ? opp.flyingMutagens
         .filter((f) => f.targetPalaceIndex === p.index)
@@ -860,6 +1112,7 @@ export function generateChart(profileInput = {}) {
       originalPalaceIndex: origPalace.index,
       birthYear,
       sectInfo,
+      divideRules,
       trueSolarInfo,
       iztroVersion: getIztro().version || '2.7.1',
     },
@@ -1068,10 +1321,11 @@ export function resolveHoroscope(chart, options = {}) {
 
   // Reconcile mutagen stars with active sect configuration (ensures sect consistency across scopes)
   const sectId = chart.meta.profile.sect || 'default';
-  const decadalMutagenStars = getStemMutagens(activeDecadal.heavenlyStem, sectId);
-  const yearlyMutagenStars = getStemMutagens(activeYearly.heavenlyStem, sectId);
-  const monthlyMutagenStars = activeMonthly ? getStemMutagens(activeMonthly.heavenlyStem, sectId) : [];
-  const dailyMutagenStars = activeDaily ? getStemMutagens(activeDaily.heavenlyStem, sectId) : [];
+  const customMutagens = sectId === 'custom' ? (chart.meta.profile.customMutagens || CustomMutagensStore.get()) : null;
+  const decadalMutagenStars = getStemMutagens(activeDecadal.heavenlyStem, sectId, customMutagens);
+  const yearlyMutagenStars = getStemMutagens(activeYearly.heavenlyStem, sectId, customMutagens);
+  const monthlyMutagenStars = activeMonthly ? getStemMutagens(activeMonthly.heavenlyStem, sectId, customMutagens) : [];
+  const dailyMutagenStars = activeDaily ? getStemMutagens(activeDaily.heavenlyStem, sectId, customMutagens) : [];
 
   const mutagenPaths = {
     natal: chart.natalMutagens.map((m) => ({
@@ -1325,9 +1579,10 @@ export const ProfileStore = {
 };
 
 /**
- * Privacy-safe URL query parameter encoder (strictly strips nickname / real name).
+ * Privacy-safe URL fragment (#hash) parameter encoder (strictly strips nickname / real name).
+ * Optionally preserves current view state (year, month, daily date, focused palace index).
  */
-export function encodeShareParams(profile) {
+export function encodeShareParams(profile, viewState = {}) {
   const params = new URLSearchParams();
   params.set('cal', profile.calendarType === 'lunar' ? 'lunar' : 'solar');
   params.set('d', padDateString(profile.dateStr));
@@ -1342,21 +1597,64 @@ export function encodeShareParams(profile) {
     params.set('lon', String(profile.longitude ?? 121.56));
     params.set('utc', String(profile.utcOffset ?? 8));
     if (profile.cityId) params.set('city', profile.cityId);
+    if (profile.isDst) params.set('dst', '1');
+  }
+  if (profile.yearDivide === 'exact') params.set('yd', 'exact');
+  if (profile.horoscopeDivide === 'exact') params.set('hd', 'exact');
+  if (profile.ageDivide === 'birthday') params.set('ad', 'birthday');
+  if (viewState && Number.isInteger(Number(viewState.selectedYear)) && Number(viewState.selectedYear) >= 1900 && Number(viewState.selectedYear) <= 2150) {
+    params.set('yr', String(Number(viewState.selectedYear)));
+  }
+  if (viewState && Number.isInteger(viewState.selectedMonthIndex) && viewState.selectedMonthIndex >= 0 && viewState.selectedMonthIndex <= 13) {
+    params.set('mo', String(viewState.selectedMonthIndex));
+  }
+  if (viewState && typeof viewState.selectedDailyDate === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(viewState.selectedDailyDate)) {
+    params.set('dy', padDateString(viewState.selectedDailyDate));
+  }
+  if (viewState && Number.isInteger(viewState.selectedPalaceIndex) && viewState.selectedPalaceIndex >= 0 && viewState.selectedPalaceIndex <= 11) {
+    params.set('p', String(viewState.selectedPalaceIndex));
   }
   return params.toString();
 }
 
-/**
- * Decode privacy-safe shared chart URL query parameters if present.
- */
-export function decodeShareParams(searchStr) {
-  const params = new URLSearchParams(searchStr || '');
+function parseShareQueryString(rawStr) {
+  const cleaned = String(rawStr || '').replace(/^[#?]+/, '');
+  if (!cleaned || !cleaned.includes('d=')) return null;
+  const params = new URLSearchParams(cleaned);
   const d = params.get('d');
   if (!d || !/^\d{4}-\d{1,2}-\d{1,2}$/.test(d)) return null;
+  return params;
+}
+
+/**
+ * Decode privacy-safe shared chart URL parameters.
+ * Prioritizes URL #hash fragment (so birth data never hits server logs/Referer)
+ * while maintaining backward compatibility with legacy ?query links.
+ */
+export function decodeShareParams(hashStr, fallbackSearchStr = '') {
+  const params = parseShareQueryString(hashStr) || parseShareQueryString(fallbackSearchStr);
+  if (!params) return null;
+  const d = params.get('d');
   const g = params.get('g') === 'f' ? '女' : '男';
   const cal = params.get('cal') === 'lunar' ? 'lunar' : 'solar';
   const sect = SECT_PRESETS[params.get('sect')] ? params.get('sect') : 'default';
   const useTst = params.get('tst') === '1';
+
+  const rawYr = params.get('yr');
+  const yrNum = rawYr !== null ? Number(rawYr) : NaN;
+  const selectedYear = Number.isInteger(yrNum) && yrNum >= 1900 && yrNum <= 2150 ? yrNum : null;
+
+  const rawMo = params.get('mo');
+  const moNum = rawMo !== null ? Number(rawMo) : NaN;
+  const selectedMonthIndex = Number.isInteger(moNum) && moNum >= 0 && moNum <= 13 ? moNum : null;
+
+  const rawDy = params.get('dy');
+  const selectedDailyDate = rawDy && /^\d{4}-\d{1,2}-\d{1,2}$/.test(rawDy) ? padDateString(rawDy) : null;
+
+  const rawP = params.get('p');
+  const pNum = rawP !== null ? Number(rawP) : NaN;
+  const selectedPalaceIndex = Number.isInteger(pNum) && pNum >= 0 && pNum <= 11 ? pNum : null;
+
   return {
     id: undefined,
     isSample: false,
@@ -1374,6 +1672,16 @@ export function decodeShareParams(searchStr) {
     cityId: params.get('city') || 'taipei',
     longitude: useTst ? (Number(params.get('lon')) || 121.56) : 121.56,
     utcOffset: useTst ? (Number(params.get('utc')) || 8) : 8,
+    isDst: useTst && params.get('dst') === '1',
+    yearDivide: params.get('yd') === 'exact' ? 'exact' : undefined,
+    horoscopeDivide: params.get('hd') === 'exact' ? 'exact' : undefined,
+    ageDivide: params.get('ad') === 'birthday' ? 'birthday' : undefined,
+    viewState: {
+      selectedYear,
+      selectedMonthIndex,
+      selectedDailyDate,
+      selectedPalaceIndex,
+    },
   };
 }
 

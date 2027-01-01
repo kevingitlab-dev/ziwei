@@ -1,0 +1,7 @@
+node_modules/
+dist/
+AI_ziwei.rar
+.env
+.env.*
+.DS_Store
+Thumbs.db

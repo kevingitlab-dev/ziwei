@@ -5,7 +5,6 @@
  */
 
 import { formatPalaceTitle, getLocalTodayDateStr } from './astro-engine.js';
-import { PALACE_ESSENCE, MAJOR_STARS, getDualStarCombo, MUTAGEN_SHORT_MEANING } from './knowledge-base.js';
 
 const GRID_BRANCH_ORDER = ['巳', '午', '未', '申', '辰', '酉', '卯', '戌', '寅', '丑', '子', '亥'];
 
@@ -53,23 +52,23 @@ function getBrightnessDotTitle(brightness) {
   return `${brightness}（需留心轉化，宜搭配策略）`;
 }
 
-function buildPalaceOneLiner(palace, overlay) {
+function buildPalaceOneLiner(palace, overlay, kb = null) {
   const stars = palace.effectiveMajorStars;
   let coreLine = '';
 
   if (stars.length === 0) {
     coreLine = '本宮無主星，環境適應力強，重在觀察輔煞與流運引動。';
   } else if (stars.length >= 2) {
-    const combo = getDualStarCombo(stars[0].name, stars[1].name);
+    const combo = kb?.getDualStarCombo ? kb.getDualStarCombo(stars[0].name, stars[1].name) : null;
     if (combo) {
       coreLine = `${palace.isEmptyMajor ? '借對宮「' : '「'}${stars[0].name}＋${stars[1].name}${palace.isEmptyMajor ? '」：' : '」：'}${combo.headline}`;
     } else {
-      const m1 = MAJOR_STARS[stars[0].name];
+      const m1 = kb?.MAJOR_STARS?.[stars[0].name];
       coreLine = `${stars[0].name}、${stars[1].name}同宮，${m1 ? m1.essence : '融合多元特質並進。'}`;
     }
   } else {
     const s = stars[0];
-    const info = MAJOR_STARS[s.name];
+    const info = kb?.MAJOR_STARS?.[s.name];
     coreLine = `${palace.isEmptyMajor ? `借對宮${s.name}` : s.name}（${s.brightness || '平'}）：${info ? info.essence : '具備鮮明核心特質。'}`;
   }
 
@@ -106,12 +105,28 @@ export class ChartUI {
     this.selectedPalaceIndex = null;
     this.hoveredPalaceIndex = null;
     this.chartDetailMode = 'aesthetic'; // 'aesthetic' | 'pro'
+    this.connMode = 'sanfang'; // 'sanfang' | 'flying'
+    this.plainMode = false;
+    this.hasUserProfiles = false;
+    this.kb = null;
+    this.hoveredCentripetal = null; // { fromIdx, toIdx, type }
     this.timelineCompactGrid = false;
     this.mobileFilter = 'all';
     this.resizeObserver = null;
     this.rafId = null;
 
     this._setupResizeObserver();
+  }
+
+  setKnowledgeBase(kb) {
+    this.kb = kb || null;
+    if (this.chart && this.horoscope) {
+      this.renderGrid();
+      this.applyFocusClasses();
+      this.renderCenterDashboard();
+      this.renderMobileCards();
+      this.scheduleRedrawConnections();
+    }
   }
 
   _setupResizeObserver() {
@@ -138,6 +153,29 @@ export class ChartUI {
     return this.chart ? this.chart.meta.lifePalaceIndex : 0;
   }
 
+  setConnMode(mode) {
+    this.connMode = mode === 'flying' ? 'flying' : 'sanfang';
+    this.hoveredCentripetal = null;
+    this.applyFocusClasses();
+    this.renderCenterDashboard();
+    this.scheduleRedrawConnections();
+  }
+
+  setPlainMode(enabled) {
+    this.plainMode = Boolean(enabled);
+    if (this.chart && this.horoscope) {
+      this.renderGrid();
+      this.applyFocusClasses();
+      this.renderMobileCards();
+      this.scheduleRedrawConnections();
+    }
+  }
+
+  setHasUserProfiles(flag) {
+    this.hasUserProfiles = Boolean(flag);
+    if (this.chart) this.renderCenterDashboard();
+  }
+
   setDetailMode(mode) {
     this.chartDetailMode = mode === 'pro' ? 'pro' : 'aesthetic';
     if (this.el.grid) {
@@ -145,6 +183,18 @@ export class ChartUI {
       this.el.grid.classList.toggle('chart-mode-aesthetic', this.chartDetailMode !== 'pro');
     }
     this.scheduleRedrawConnections();
+  }
+
+  _updateFocusScopeAttr() {
+    if (!this.el.grid || !this.horoscope) return;
+    const scope = this.horoscope.mode !== 'horoscope'
+      ? 'origin'
+      : this.horoscope.activeDaily
+        ? 'daily'
+        : this.horoscope.activeMonthly
+          ? 'monthly'
+          : 'yearly';
+    this.el.grid.setAttribute('data-focus-scope', scope);
   }
 
   render(chart, horoscope, options = {}) {
@@ -158,7 +208,17 @@ export class ChartUI {
     if (options.chartDetailMode) {
       this.setDetailMode(options.chartDetailMode);
     }
+    if (options.connMode) {
+      this.connMode = options.connMode === 'flying' ? 'flying' : 'sanfang';
+    }
+    if (typeof options.plainMode === 'boolean') {
+      this.plainMode = options.plainMode;
+    }
+    if (typeof options.hasUserProfiles === 'boolean') {
+      this.hasUserProfiles = options.hasUserProfiles;
+    }
 
+    this._updateFocusScopeAttr();
     this.renderGrid();
     this.renderTimeline();
     this.renderMobileCards();
@@ -212,6 +272,7 @@ export class ChartUI {
       cell.addEventListener('mouseleave', () => {
         if (window.matchMedia('(hover: hover)').matches) {
           this.hoveredPalaceIndex = null;
+          this.hoveredCentripetal = null;
           this.applyFocusClasses();
           this.renderCenterDashboard();
           this.renderSanfangConnections();
@@ -219,16 +280,54 @@ export class ChartUI {
       });
     });
 
+    // Hover / Focus / Click on centripetal ↓ arrows draws dashed SVG arrow to opposite palace
+    grid.querySelectorAll('[data-centripetal-from]').forEach((chip) => {
+      const info = {
+        fromIdx: Number(chip.dataset.centripetalFrom),
+        toIdx: Number(chip.dataset.centripetalTo),
+        type: chip.dataset.centripetalType,
+      };
+      const show = () => {
+        this.hoveredCentripetal = info;
+        this.renderSanfangConnections();
+      };
+      const hide = () => {
+        this.hoveredCentripetal = null;
+        this.renderSanfangConnections();
+      };
+      chip.addEventListener('mouseenter', show);
+      chip.addEventListener('focus', show);
+      chip.addEventListener('mouseleave', hide);
+      chip.addEventListener('blur', hide);
+    });
+
     this.renderCenterDashboard();
+  }
+
+  _formatRoleChipLabel(prefix, canonical, shortFallback) {
+    if (!this.plainMode || !this.cb.translateRoleShort) return shortFallback;
+    return this.cb.translateRoleShort(prefix, canonical) || shortFallback;
   }
 
   _buildPalaceCellHtml(palace, overlay) {
     const roleChips = [];
     if (overlay && this.horoscope.mode === 'horoscope') {
-      if (overlay.decadalRole) roleChips.push(`<span class="role-chip scope-decadal" title="大限${overlay.decadalCanonical}">${overlay.decadalRole}</span>`);
-      if (overlay.yearlyRole) roleChips.push(`<span class="role-chip scope-yearly" title="${this.horoscope.selectedYear}流年${overlay.yearlyCanonical}">${overlay.yearlyRole}</span>`);
-      if (overlay.monthlyRole) roleChips.push(`<span class="role-chip scope-monthly" title="流月${overlay.monthlyCanonical}">${overlay.monthlyRole}</span>`);
-      if (overlay.dailyRole) roleChips.push(`<span class="role-chip scope-daily" title="流日${overlay.dailyCanonical}">${overlay.dailyRole}</span>`);
+      if (overlay.decadalRole) {
+        const lbl = this._formatRoleChipLabel('大', overlay.decadalCanonical, overlay.decadalRole);
+        roleChips.push(`<span class="role-chip scope-decadal" title="大限${escapeHtml(overlay.decadalCanonical)}">${escapeHtml(lbl)}</span>`);
+      }
+      if (overlay.yearlyRole) {
+        const lbl = this._formatRoleChipLabel('流', overlay.yearlyCanonical, overlay.yearlyRole);
+        roleChips.push(`<span class="role-chip scope-yearly" title="${this.horoscope.selectedYear}流年${escapeHtml(overlay.yearlyCanonical)}">${escapeHtml(lbl)}</span>`);
+      }
+      if (overlay.monthlyRole) {
+        const lbl = this._formatRoleChipLabel('月', overlay.monthlyCanonical, overlay.monthlyRole);
+        roleChips.push(`<span class="role-chip scope-monthly" title="流月${escapeHtml(overlay.monthlyCanonical)}">${escapeHtml(lbl)}</span>`);
+      }
+      if (overlay.dailyRole) {
+        const lbl = this._formatRoleChipLabel('日', overlay.dailyCanonical, overlay.dailyRole);
+        roleChips.push(`<span class="role-chip scope-daily" title="流日${escapeHtml(overlay.dailyCanonical)}">${escapeHtml(lbl)}</span>`);
+      }
     }
 
     const oppTitle = escapeHtml(this.chart.palaces[palace.oppositeIndex].title);
@@ -249,7 +348,7 @@ export class ChartUI {
     const mutagenHtml = mutagenBadges.length
       ? `<div class="mutagen-row">
            ${mutagenBadges.map((b) => {
-             const shortMeaning = MUTAGEN_SHORT_MEANING[b.type] || '';
+             const shortMeaning = this.kb?.MUTAGEN_SHORT_MEANING?.[b.type] || '';
              const scopeWord = b.scope === 'origin' ? '本命' : b.scope === 'decadal' ? '大限' : b.scope === 'yearly' ? '流年' : b.scope === 'monthly' ? '流月' : '流日';
              const tipText = `${scopeWord}四化「${b.starName}${b.label}」：${shortMeaning}`;
              return `<span class="mutagen-pill scope-${b.scope} type-${b.type}" tabindex="0" data-astro-tip="${escapeHtml(tipText)}" aria-label="${escapeHtml(tipText)}">${escapeHtml(b.label)}</span>`;
@@ -272,15 +371,17 @@ export class ChartUI {
     const jiangqian = (overlay && overlay.flowStars.jiangqian12) || palace.jiangqian12;
 
     const isBeipai = this.chart && this.chart.meta.sectInfo && this.chart.meta.sectInfo.id === 'beipai';
-    const selfMutHtml = ((palace.selfMutagens && palace.selfMutagens.length) || (palace.inwardMutagens && palace.inwardMutagens.length))
+    const outwardList = palace.outwardSelfMutagens || palace.selfMutagens || [];
+    const centripetalList = palace.centripetalMutagens || [];
+    const selfMutHtml = (outwardList.length || centripetalList.length)
       ? `<div class="self-mutagen-row ${isBeipai ? '' : 'pro-only-layer'}">
-           ${(palace.selfMutagens || []).map((m) => {
-             const tip = `離心自化${m.type}（${m.starName}）：本宮天干飛化回本宮星曜，代表此處能量較外放、變動快或容易自行消耗。`;
-             return `<span class="self-mutagen-chip is-outward" tabindex="0" data-astro-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">↑自${m.type}</span>`;
+           ${outwardList.map((m) => {
+             const tip = `離心自化${m.type}（${m.starName}）：本宮宮干（${palace.heavenlyStem}）化${m.type}回本宮星曜，代表此處能量較外放、變動快或容易自行消耗。`;
+             return `<span class="self-mutagen-chip is-outward" tabindex="0" data-astro-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">↑自${escapeHtml(m.type)}</span>`;
            }).join('')}
-           ${(palace.inwardMutagens || []).map((m) => {
-             const tip = `向心四化${m.type}（${m.starName}）：對宮飛化射入本宮，代表外部互動會主動把此類能量牽引進來。`;
-             return `<span class="self-mutagen-chip is-inward" tabindex="0" data-astro-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">↓向${m.type}</span>`;
+           ${centripetalList.map((m) => {
+             const tip = `向心自化${m.type}：本宮宮干（${palace.heavenlyStem}）化${m.type}（${m.starName}）射入對宮（${m.targetPalaceTitle}）。`;
+             return `<span class="self-mutagen-chip is-inward" tabindex="0" data-centripetal-from="${palace.index}" data-centripetal-to="${m.targetPalaceIndex}" data-centripetal-type="${escapeHtml(m.type)}" data-astro-tip="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">↓向${escapeHtml(m.type)}</span>`;
            }).join('')}
          </div>`
       : '';
@@ -352,13 +453,61 @@ export class ChartUI {
     if (!this.el.grid || !this.chart) return;
     const focusIdx = this.getActiveFocusIndex();
     const focusPalace = this.chart.palaces[focusIdx];
+
+    if (this.connMode === 'flying') {
+      const targetTypesByIdx = new Map();
+      const activeSet = new Set([focusIdx]);
+      let jiClashIdx = -1;
+      (focusPalace.flyingMutagens || []).forEach((f) => {
+        if (f.targetPalaceIndex >= 0) {
+          activeSet.add(f.targetPalaceIndex);
+          if (!targetTypesByIdx.has(f.targetPalaceIndex)) targetTypesByIdx.set(f.targetPalaceIndex, []);
+          targetTypesByIdx.get(f.targetPalaceIndex).push(f.type);
+          if (f.type === '忌' && f.clashPalaceIndex >= 0) {
+            jiClashIdx = f.clashPalaceIndex;
+            activeSet.add(jiClashIdx);
+          }
+        }
+      });
+
+      this.el.grid.querySelectorAll('.palace-cell').forEach((cell) => {
+        const idx = Number(cell.dataset.palaceIndex);
+        cell.classList.remove('is-target', 'is-opposite', 'is-triad', 'is-dimmed', 'is-jichong', 'is-flying-target');
+        const relTag = cell.querySelector('[data-role="rel-tag"]');
+        if (relTag) {
+          relTag.className = 'palace-relation-tag hidden';
+          relTag.textContent = '';
+        }
+
+        if (idx === focusIdx) {
+          cell.classList.add('is-target');
+          if (relTag) { relTag.className = 'palace-relation-tag rel-target'; relTag.textContent = '發'; }
+        } else if (idx === jiClashIdx && !targetTypesByIdx.has(idx)) {
+          cell.classList.add('is-jichong');
+          if (relTag) { relTag.className = 'palace-relation-tag rel-jichong'; relTag.textContent = '忌沖'; }
+        } else if (targetTypesByIdx.has(idx)) {
+          const types = targetTypesByIdx.get(idx);
+          cell.classList.add('is-flying-target');
+          if (idx === jiClashIdx) cell.classList.add('is-jichong');
+          if (relTag) {
+            const firstType = types[0];
+            relTag.className = `palace-relation-tag rel-fly-${firstType}`;
+            relTag.textContent = idx === jiClashIdx ? `飛${types.join('')}·忌沖` : `飛${types.join('')}`;
+          }
+        } else if (!activeSet.has(idx)) {
+          cell.classList.add('is-dimmed');
+        }
+      });
+      return;
+    }
+
     const oppIdx = focusPalace.sanfang.oppositeIndex;
     const triadSet = new Set(focusPalace.sanfang.triadIndices);
     const activeSet = new Set(focusPalace.sanfang.allIndices);
 
     this.el.grid.querySelectorAll('.palace-cell').forEach((cell) => {
       const idx = Number(cell.dataset.palaceIndex);
-      cell.classList.remove('is-target', 'is-opposite', 'is-triad', 'is-dimmed');
+      cell.classList.remove('is-target', 'is-opposite', 'is-triad', 'is-dimmed', 'is-jichong', 'is-flying-target');
       const relTag = cell.querySelector('[data-role="rel-tag"]');
       if (relTag) {
         relTag.className = 'palace-relation-tag hidden';
@@ -388,25 +537,43 @@ export class ChartUI {
     const focusIdx = this.getActiveFocusIndex();
     const palace = this.chart.palaces[focusIdx];
     const overlay = this.horoscope ? this.horoscope.palaceOverlays[focusIdx] : null;
-    const essence = PALACE_ESSENCE[palace.name] || PALACE_ESSENCE['命宮'];
+    const essence = this.kb?.PALACE_ESSENCE?.[palace.name] || this.kb?.PALACE_ESSENCE?.['命宮'] || {
+      modernDomain: palace.title,
+      coreQuestion: '聚焦本宮核心結構與四化引動。',
+    };
     const opp = this.chart.palaces[palace.sanfang.oppositeIndex];
     const triads = palace.sanfang.triadIndices.map((i) => this.chart.palaces[i]);
     const reportJump = getReportAnchorForPalace(palace.name);
 
     const roleText = this.horoscope && this.horoscope.mode === 'horoscope'
       ? [
-          overlay.decadalRole ? `大限${overlay.decadalCanonical}` : '',
-          overlay.yearlyRole ? `${this.horoscope.selectedYear} 流年${overlay.yearlyCanonical}` : '',
-          overlay.monthlyRole && this.horoscope.activeMonthly ? `農曆${this.horoscope.activeMonthly.label}${overlay.monthlyCanonical}` : '',
+          overlay.decadalRole ? (this.plainMode && this.cb.translateRoleFull ? this.cb.translateRoleFull('大', overlay.decadalCanonical) : `大限${overlay.decadalCanonical}`) : '',
+          overlay.yearlyRole ? (this.plainMode && this.cb.translateRoleFull ? this.cb.translateRoleFull('流', overlay.yearlyCanonical) : `${this.horoscope.selectedYear} 流年${overlay.yearlyCanonical}`) : '',
+          overlay.monthlyRole && this.horoscope.activeMonthly ? (this.plainMode && this.cb.translateRoleFull ? this.cb.translateRoleFull('月', overlay.monthlyCanonical) : `農曆${this.horoscope.activeMonthly.label}${overlay.monthlyCanonical}`) : '',
           overlay.dailyRole && this.horoscope.activeDaily
-            ? (palace.index === this.horoscope.activeDaily.lifePalaceIndex
-                ? `${this.horoscope.activeDaily.shortMd} 日命（${palace.title}）`
-                : `${this.horoscope.activeDaily.shortMd} ${overlay.dailyRole}（日命：${this.horoscope.activeDaily.lifePalaceTitle}）`)
+            ? (this.plainMode && this.cb.translateRoleFull
+                ? `${this.horoscope.activeDaily.shortMd} ${this.cb.translateRoleFull('日', overlay.dailyCanonical)}`
+                : (palace.index === this.horoscope.activeDaily.lifePalaceIndex
+                    ? `${this.horoscope.activeDaily.shortMd} 日命（${palace.title}）`
+                    : `${this.horoscope.activeDaily.shortMd} ${overlay.dailyRole}（日命：${this.horoscope.activeDaily.lifePalaceTitle}）`))
             : '',
         ].filter(Boolean).join(' · ')
       : '純本命盤視圖';
 
-    const oneLiner = buildPalaceOneLiner(palace, overlay);
+    const oneLiner = buildPalaceOneLiner(palace, overlay, this.kb);
+    const isSampleOnly = !this.hasUserProfiles && Boolean(meta.profile && meta.profile.isSample);
+
+    const flyingSummaryHtml = this.connMode === 'flying'
+      ? `<div class="grid grid-cols-2 gap-1 mt-1.5 text-[0.65rem]">
+           ${(palace.flyingMutagens || []).map((f) => {
+             const clashNote = f.type === '忌' && f.clashPalaceTitle ? `（沖${escapeHtml(f.clashPalaceTitle)}）` : '';
+             const selfNote = f.isSelfMutagen ? '·自化' : '';
+             return `<button type="button" class="text-left px-1.5 py-0.5 rounded border border-[var(--border-card)] bg-[var(--bg-surface)] text-[var(--text-primary)] cursor-pointer hover:border-[var(--accent-primary-border)]" data-jump-palace="${f.targetPalaceIndex}" aria-label="飛${escapeHtml(f.type)}${escapeHtml(f.starName)}入${escapeHtml(f.targetPalaceTitle)}">
+               <span class="font-bold text-[var(--mutagen-${f.type === '祿' ? 'lu' : f.type === '權' ? 'quan' : f.type === '科' ? 'ke' : 'ji'}-text)]">飛${escapeHtml(f.type)}</span> ${escapeHtml(f.starName)} → ${escapeHtml(f.targetPalaceTitle)}${selfNote}${clashNote}
+             </button>`;
+           }).join('')}
+         </div>`
+      : '';
 
     center.innerHTML = `
       <div class="center-inner-card">
@@ -445,8 +612,10 @@ export class ChartUI {
             </div>
             <span class="text-[0.66rem] text-[var(--accent-primary-strong)] font-medium">${escapeHtml(roleText)}</span>
           </div>
-          <div class="text-[0.72rem] font-semibold text-[var(--accent-primary-strong)] mb-1">${escapeHtml(essence.modernDomain)} — ${escapeHtml(essence.shortTagline)}</div>
-          <p class="text-[0.74rem] leading-relaxed text-[var(--text-secondary)] m-0">${escapeHtml(oneLiner)}</p>
+          ${this.connMode === 'flying'
+            ? `<div class="text-[0.71rem] font-semibold text-[var(--accent-primary-strong)] mb-0.5">${escapeHtml(palace.title)}（${escapeHtml(palace.heavenlyStem)}干）四化飛宮摘要</div>${flyingSummaryHtml}`
+            : `<div class="text-[0.72rem] font-semibold text-[var(--accent-primary-strong)] mb-1">${escapeHtml(essence.modernDomain)} — ${escapeHtml(essence.shortTagline)}</div>
+               <p class="text-[0.74rem] leading-relaxed text-[var(--text-secondary)] m-0">${escapeHtml(oneLiner)}</p>`}
 
           <div class="flex flex-wrap items-center justify-between gap-2 mt-2 pt-2 border-t border-[var(--border-card)]">
             <div class="flex flex-wrap gap-1.5 text-[0.66rem]">
@@ -455,9 +624,21 @@ export class ChartUI {
             </div>
             <a href="${reportJump.target}" class="no-print text-[0.68rem] font-semibold text-[var(--accent-primary-strong)] hover:underline whitespace-nowrap" data-report-jump="${reportJump.target}">${escapeHtml(reportJump.label)} →</a>
           </div>
+          ${isSampleOnly ? `
+            <div class="no-print mt-2 pt-2 border-t border-[var(--border-card)]">
+              <button type="button" id="btn-center-create-chart" class="btn-primary w-full rounded-lg py-1.5 px-3 text-xs font-semibold cursor-pointer" aria-label="立即排我的專屬命盤">
+                立即排我的命盤
+              </button>
+            </div>
+          ` : ''}
         </div>
       </div>
     `;
+
+    center.querySelector('#btn-center-create-chart')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.cb.onOpenCreateDrawer) this.cb.onOpenCreateDrawer();
+    });
 
     center.querySelectorAll('[data-jump-palace]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -524,10 +705,97 @@ export class ChartUI {
     const colOpposite = styles.getPropertyValue('--svg-opposite').trim() || '#F59E0B';
     const colTriad = styles.getPropertyValue('--svg-triad').trim() || '#60A5FA';
     const colChord = styles.getPropertyValue('--svg-chord').trim() || 'rgba(212,175,55,0.35)';
+    const colLu = styles.getPropertyValue('--mutagen-lu').trim() || '#34D399';
+    const colQuan = styles.getPropertyValue('--mutagen-quan').trim() || '#F59E0B';
+    const colKe = styles.getPropertyValue('--mutagen-ke').trim() || '#60A5FA';
+    const colJi = styles.getPropertyValue('--mutagen-ji').trim() || '#F87171';
+    const typeColorMap = { '祿': colLu, '權': colQuan, '科': colKe, '忌': colJi };
+
+    const markerDefs = ['祿', '權', '科', '忌'].map((t) => `
+      <marker id="arrow-${t}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="${typeColorMap[t]}" />
+      </marker>
+    `).join('');
+
+    // Optional overlay arrow when hovering/focusing a centripetal ↓ chip
+    let centripetalArrowSvg = '';
+    if (this.hoveredCentripetal) {
+      const { fromIdx, toIdx, type } = this.hoveredCentripetal;
+      const pFrom = getAnchor(fromIdx);
+      const pTo = getAnchor(toIdx);
+      const col = typeColorMap[type] || colKe;
+      centripetalArrowSvg = `
+        <path d="${makeArc(pFrom, pTo, 0.14)}"
+          fill="none" stroke="${col}" stroke-width="2.8" stroke-dasharray="6 4"
+          marker-end="url(#arrow-${type})" filter="url(#astrolabe-glow)" opacity="0.98" />
+        <circle cx="${pFrom.x.toFixed(1)}" cy="${pFrom.y.toFixed(1)}" r="5" fill="${col}" stroke="#FFFFFF" stroke-width="1.2" />
+      `;
+    }
+
+    svg.setAttribute('viewBox', `0 0 ${gridRect.width.toFixed(1)} ${gridRect.height.toFixed(1)}`);
+
+    // FLYING MUTAGENS MODE: draw 4 semantic arrows (祿/權/科/忌) + 忌沖 dotted line
+    if (this.connMode === 'flying') {
+      const landingCounts = new Map();
+      const pathsHtml = [];
+      (focusPalace.flyingMutagens || []).forEach((f) => {
+        if (f.targetPalaceIndex < 0) return;
+        const col = typeColorMap[f.type] || colPrimary;
+        if (f.isSelfMutagen) {
+          pathsHtml.push(`
+            <circle cx="${aTarget.x.toFixed(1)}" cy="${aTarget.y.toFixed(1)}" r="12" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="4 3" />
+            <text x="${(aTarget.x + (aTarget.x > cx ? -16 : 16)).toFixed(1)}" y="${(aTarget.y + (aTarget.y > cy ? -14 : 16)).toFixed(1)}" fill="${col}" font-size="11" font-weight="700" text-anchor="middle">自${f.type}</text>
+          `);
+          return;
+        }
+        const count = landingCounts.get(f.targetPalaceIndex) || 0;
+        landingCounts.set(f.targetPalaceIndex, count + 1);
+        const pull = 0.22 + count * 0.24 * (count % 2 === 0 ? -1 : 1);
+        const pEnd = getAnchor(f.targetPalaceIndex);
+        const mx = (aTarget.x + pEnd.x) / 2;
+        const my = (aTarget.y + pEnd.y) / 2;
+        const qx = mx + (cx - mx) * pull;
+        const qy = my + (cy - my) * pull;
+        const lx = 0.25 * aTarget.x + 0.5 * qx + 0.25 * pEnd.x;
+        const ly = 0.25 * aTarget.y + 0.5 * qy + 0.25 * pEnd.y;
+        pathsHtml.push(`
+          <path d="M ${aTarget.x.toFixed(1)} ${aTarget.y.toFixed(1)} Q ${qx.toFixed(1)} ${qy.toFixed(1)} ${pEnd.x.toFixed(1)} ${pEnd.y.toFixed(1)}"
+            fill="none" stroke="${col}" stroke-width="2.5" stroke-linecap="round"
+            marker-end="url(#arrow-${f.type})" filter="url(#astrolabe-glow)" opacity="0.94" />
+          <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="9" fill="#0B0F19" stroke="${col}" stroke-width="1.4" />
+          <text x="${lx.toFixed(1)}" y="${(ly + 3.8).toFixed(1)}" fill="${col}" font-size="10" font-weight="700" text-anchor="middle">${f.type}</text>
+        `);
+        if (f.type === '忌' && f.clashPalaceIndex >= 0) {
+          const pClash = getAnchor(f.clashPalaceIndex);
+          pathsHtml.push(`
+            <path d="${makeArc(pEnd, pClash, 0.08)}"
+              fill="none" stroke="${colJi}" stroke-width="2" stroke-dasharray="4 4"
+              marker-end="url(#arrow-忌)" opacity="0.86" />
+          `);
+        }
+      });
+
+      svg.innerHTML = `
+        <defs>
+          <filter id="astrolabe-glow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="2.4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          ${markerDefs}
+        </defs>
+        ${pathsHtml.join('')}
+        <circle class="svg-node-pulse" cx="${aTarget.x.toFixed(1)}" cy="${aTarget.y.toFixed(1)}" r="9.5" fill="${colPrimary}" opacity="0.28" />
+        <circle cx="${aTarget.x.toFixed(1)}" cy="${aTarget.y.toFixed(1)}" r="5.5" fill="${colPrimary}" stroke="#FFFFFF" stroke-width="1.4" />
+        ${centripetalArrowSvg}
+      `;
+      return;
+    }
 
     // Two-pass SVG layering: glowing beams traverse cleanly beneath the frosted center card
     // while pulsing border anchor nodes render crisply right at the palace perimeter junctions
-    svg.setAttribute('viewBox', `0 0 ${gridRect.width.toFixed(1)} ${gridRect.height.toFixed(1)}`);
     svg.innerHTML = `
       <defs>
         <filter id="astrolabe-glow" x="-30%" y="-30%" width="160%" height="160%">
@@ -537,6 +805,7 @@ export class ChartUI {
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
+        ${markerDefs}
         <linearGradient id="grad-opp" x1="${aTarget.x}" y1="${aTarget.y}" x2="${aOpp.x}" y2="${aOpp.y}" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="${colPrimary}" stop-opacity="0.98" />
           <stop offset="100%" stop-color="${colOpposite}" stop-opacity="0.92" />
@@ -576,6 +845,7 @@ export class ChartUI {
         <circle class="svg-node-pulse" cx="${aTarget.x.toFixed(1)}" cy="${aTarget.y.toFixed(1)}" r="10" fill="${colPrimary}" opacity="0.32" />
         <circle cx="${aTarget.x.toFixed(1)}" cy="${aTarget.y.toFixed(1)}" r="6" fill="${colPrimary}" stroke="#FFFFFF" stroke-width="1.5" />
       </g>
+      ${centripetalArrowSvg}
     `;
   }
 
@@ -897,11 +1167,14 @@ export class ChartUI {
 
     const cardsHtml = ordered.map((palace) => {
       const overlay = this.horoscope ? this.horoscope.palaceOverlays[palace.index] : null;
-      const essence = PALACE_ESSENCE[palace.name] || PALACE_ESSENCE['命宮'];
+      const essence = this.kb?.PALACE_ESSENCE?.[palace.name] || this.kb?.PALACE_ESSENCE?.['命宮'] || {
+      modernDomain: palace.title,
+      coreQuestion: '聚焦本宮核心結構與四化引動。',
+    };
       const isSelected = palace.index === this.selectedPalaceIndex;
       const opp = this.chart.palaces[palace.sanfang.oppositeIndex];
       const triads = palace.sanfang.triadIndices.map((i) => this.chart.palaces[i]);
-      const oneLiner = buildPalaceOneLiner(palace, overlay);
+      const oneLiner = buildPalaceOneLiner(palace, overlay, this.kb);
 
       return `
         <article class="mobile-palace-card ${isSelected ? 'is-target' : ''}" data-mobile-palace="${palace.index}">
