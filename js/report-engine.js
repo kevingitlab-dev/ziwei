@@ -2168,8 +2168,12 @@ ${JSON.stringify(payload, null, 2)}
               angleLines: { color: pal.gridColor },
               pointLabels: {
                 color: pal.textMain,
-                padding: 8,
-                font: { family: "'Noto Sans TC', sans-serif", size: 12, weight: '600' },
+                padding: (typeof window !== 'undefined' && window.innerWidth < 480) ? 5 : 8,
+                font: () => ({
+                  family: "'Noto Sans TC', sans-serif",
+                  size: (typeof window !== 'undefined' && window.innerWidth < 480) ? 11 : 12,
+                  weight: '600',
+                }),
               },
             },
           },

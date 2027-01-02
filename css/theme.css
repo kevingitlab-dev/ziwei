@@ -334,7 +334,9 @@ body {
   top: 64px;
   left: 0;
   right: 0;
-  max-height: calc(100vh - 64px);
+  max-height: calc(100dvh - 64px);
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
   overflow-y: auto;
   transform: translateY(-14px);
   opacity: 0;
@@ -1358,6 +1360,7 @@ details.clean-details[open] > summary .chev {
     -webkit-overflow-scrolling: touch;
     border-radius: 18px;
     padding-bottom: 6px;
+    height: var(--mobile-scaled-height, auto);
   }
   #astrolabe-pane[data-mobile-view="zoom"] .astrolabe-scale-inner {
     width: 760px;
@@ -1366,6 +1369,58 @@ details.clean-details[open] > summary .chev {
   }
   #astrolabe-pane[data-mobile-view="zoom"] .mobile-cards-container {
     display: none;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form input focus */
+  .field-input,
+  .field-select,
+  form input:not([type="checkbox"]):not([type="radio"]),
+  form select,
+  #report-pane input:not([type="checkbox"]):not([type="radio"]),
+  #report-pane select,
+  #report-pane textarea,
+  #custom-mutagens-modal select,
+  #daily-date-picker {
+    font-size: 16px !important;
+  }
+
+  /* Mobile touch targets >= 40px */
+  #btn-toggle-drawer,
+  #btn-open-help,
+  #btn-toggle-theme,
+  #btn-topbar-copy-ai,
+  #btn-toggle-plain,
+  .shichen-step-btn,
+  .timeline-pill-btn,
+  [data-timeline-action],
+  .problem-pill-btn,
+  [data-zoom-delta] {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .shichen-step-btn {
+    padding: 6px 11px;
+    font-size: 0.75rem;
+  }
+  .timeline-pill-btn,
+  .problem-pill-btn {
+    padding: 8px 13px;
+  }
+  [data-timeline-action] {
+    padding: 6px 11px;
+  }
+  [data-zoom-delta] {
+    min-width: 40px;
+    padding: 6px 10px;
+  }
+  #astrolabe-pane .seg-btn,
+  #birth-form .seg-btn {
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 }
 
@@ -2292,6 +2347,7 @@ details.clean-details[open] > summary .chev {
   #astrolabe-pane[data-mobile-view="zoom"] .astrolabe-viewport {
     display: block !important;
     overflow: visible !important;
+    height: auto !important;
   }
 
   #astrolabe-pane .astrolabe-scale-inner,

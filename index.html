@@ -66,7 +66,7 @@
           <span class="hidden sm:inline">使用說明</span>
         </button>
 
-        <button type="button" id="btn-topbar-copy-ai" class="hidden md:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="免金鑰一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製給 AI 深度解盤">複製給 AI 深度解盤</button>
+        <button type="button" id="btn-topbar-copy-ai" class="hidden sm:inline-flex btn-ghost rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer" title="免金鑰一鍵複製完整顧問 Prompt 與結構化盤面 JSON" aria-label="複製給 AI 深度解盤">複製給 AI 深度解盤</button>
 
         <button type="button" id="btn-toggle-theme" class="btn-ghost rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-medium cursor-pointer" title="切換星夜鎏金／宣紙墨韻主題" aria-label="切換深色星夜鎏金與淺色宣紙墨韻主題">
           <span id="theme-toggle-label">宣紙墨韻</span>
@@ -87,10 +87,15 @@
       <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1.45fr)_minmax(340px,0.85fr)] gap-5">
         <!-- Left: Birth Chart Form -->
         <form id="birth-form" class="surface-card p-4 sm:p-5 space-y-4 min-w-0">
-          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-card)]">
-            <div class="min-w-0">
-              <h2 class="font-serif-tc font-bold text-base text-[var(--text-primary)]">生辰排盤設定</h2>
-              <p class="text-[0.73rem] text-[var(--text-secondary)]">核心演算採用 <code class="text-[var(--accent-primary-strong)]">iztro</code>（zh-TW）精準安星，支援早晚子時、農曆大小月與真太陽時校正</p>
+          <div class="space-y-2.5 pb-2.5 border-b border-[var(--border-card)]">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <h2 class="font-serif-tc font-bold text-base text-[var(--text-primary)]">生辰排盤設定</h2>
+                <p class="text-[0.73rem] text-[var(--text-secondary)]">核心演算採用 <code class="text-[var(--accent-primary-strong)]">iztro</code>（zh-TW）精準安星，支援早晚子時、農曆大小月與真太陽時校正</p>
+              </div>
+              <button type="button" id="btn-close-drawer-top" class="btn-ghost rounded-xl w-10 h-10 min-w-[40px] min-h-[40px] inline-flex items-center justify-center flex-shrink-0 cursor-pointer" title="關閉生辰排盤面板" aria-label="關閉生辰排盤面板">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              </button>
             </div>
             <div class="flex flex-wrap gap-1.5">
               <button type="button" class="timeline-pill-btn" data-sample-id="sample_leader_male" aria-label="載入範例一跨界男命">範例一：跨界男命</button>
@@ -130,8 +135,8 @@
 
               <div id="lunar-date-wrap" class="hidden">
                 <span class="field-label">出生日期（農曆年／月／日，自動判斷閏月與大小月）</span>
-                <div class="grid grid-cols-3 gap-2">
-                  <select id="input-lunar-year" class="field-select min-w-0" aria-label="農曆出生年"></select>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  <select id="input-lunar-year" class="field-select min-w-0 col-span-2 sm:col-span-1" aria-label="農曆出生年"></select>
                   <select id="input-lunar-month" class="field-select min-w-0" aria-label="農曆出生月"></select>
                   <select id="input-lunar-day" class="field-select min-w-0" aria-label="農曆出生日"></select>
                 </div>
@@ -260,7 +265,7 @@
                 儲存至本機命例庫
               </button>
             </div>
-            <button type="button" id="btn-close-drawer" class="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer" aria-label="收合生辰排盤面板">
+            <button type="button" id="btn-close-drawer" class="btn-ghost rounded-xl min-h-[40px] px-3.5 py-2 inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer" aria-label="收合生辰排盤面板">
               <span>收合面板</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>

@@ -240,7 +240,23 @@ function applyDetailMode(mode) {
     chartUI.renderGrid();
     chartUI.applyFocusClasses();
     chartUI.scheduleRedrawConnections();
+    requestAnimationFrame(syncMobileZoomViewportHeight);
   }
+}
+
+function syncMobileZoomViewportHeight() {
+  const pane = document.getElementById('astrolabe-pane');
+  const scaleInner = pane?.querySelector('.astrolabe-scale-inner');
+  if (!pane || !scaleInner) return;
+  if (window.innerWidth <= 767 && state.mobileView === 'zoom') {
+    const rawH = scaleInner.offsetHeight;
+    if (rawH > 0) {
+      const scaledH = Math.ceil(rawH * state.mobileScale) + 8;
+      pane.style.setProperty('--mobile-scaled-height', `${scaledH}px`);
+      return;
+    }
+  }
+  pane.style.removeProperty('--mobile-scaled-height');
 }
 
 function applyMobileView(view) {
@@ -255,8 +271,13 @@ function applyMobileView(view) {
   document.querySelectorAll('[data-mobile-view-btn]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.mobileViewBtn === state.mobileView);
   });
-  if (state.mobileView === 'zoom' && chartUI) {
-    setTimeout(() => chartUI.scheduleRedrawConnections(), 60);
+  if (state.mobileView === 'zoom') {
+    requestAnimationFrame(() => {
+      syncMobileZoomViewportHeight();
+      if (chartUI) chartUI.scheduleRedrawConnections();
+    });
+  } else {
+    syncMobileZoomViewportHeight();
   }
 }
 
@@ -266,7 +287,10 @@ function setMobileScale(scale) {
   const label = document.getElementById('mobile-zoom-label');
   if (pane) pane.style.setProperty('--mobile-chart-scale', String(state.mobileScale));
   if (label) label.textContent = `${Math.round(state.mobileScale * 100)}%`;
-  if (chartUI) setTimeout(() => chartUI.scheduleRedrawConnections(), 50);
+  requestAnimationFrame(() => {
+    syncMobileZoomViewportHeight();
+    if (chartUI) chartUI.scheduleRedrawConnections();
+  });
 }
 
 function toggleDrawer(forceOpen = null) {
@@ -835,6 +859,7 @@ function loadAndRenderProfile(profile, { resetHoroscope = false, resetSelectedPa
       plainMode: state.plainMode,
       hasUserProfiles: ProfileStore.list().length > 0,
     });
+    requestAnimationFrame(syncMobileZoomViewportHeight);
     if (reportEngine) {
     reportEngine.render(state.chart, state.horoscope, state.theme);
   } else {
@@ -867,6 +892,7 @@ function handleHoroscopeChange(patch, uiOpts = {}) {
     plainMode: state.plainMode,
     hasUserProfiles: ProfileStore.list().length > 0,
   });
+  requestAnimationFrame(syncMobileZoomViewportHeight);
   if (reportEngine) {
     reportEngine.render(state.chart, state.horoscope, state.theme);
   } else {
@@ -887,7 +913,9 @@ function handleHoroscopeChange(patch, uiOpts = {}) {
 function bindGlobalEvents() {
   document.getElementById('btn-toggle-drawer')?.addEventListener('click', () => toggleDrawer());
   document.getElementById('btn-close-drawer')?.addEventListener('click', () => toggleDrawer(false));
+  document.getElementById('btn-close-drawer-top')?.addEventListener('click', () => toggleDrawer(false));
   document.getElementById('drawer-backdrop')?.addEventListener('click', () => toggleDrawer(false));
+  window.addEventListener('resize', syncMobileZoomViewportHeight);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && state.drawerOpen) toggleDrawer(false);
   });
