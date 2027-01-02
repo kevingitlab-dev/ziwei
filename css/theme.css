@@ -536,17 +536,17 @@ details.clean-details[open] > summary .chev {
 }
 
 .workspace-grid[data-layout="chart"] .astrolabe-grid {
-  min-height: 390px;
-  height: calc(100dvh - 385px);
-  max-height: 640px;
-  grid-template-rows: repeat(4, minmax(84px, 1fr));
+  height: auto;
+  min-height: calc(100dvh - 385px);
+  max-height: none;
+  grid-template-rows: repeat(4, minmax(116px, auto));
   gap: 6px;
   padding: 8px;
 }
 
 .workspace-grid[data-layout="chart"] .astrolabe-grid .palace-cell {
-  min-height: 84px;
-  padding: 5px 8px 4px;
+  min-height: 116px;
+  padding: 6px 9px 6px;
 }
 
 .workspace-grid[data-layout="chart"] .astrolabe-grid .center-palace {
@@ -565,7 +565,7 @@ details.clean-details[open] > summary .chev {
   height: auto;
   min-height: calc(100dvh - 320px);
   max-height: none;
-  grid-template-rows: repeat(4, minmax(126px, 1fr));
+  grid-template-rows: repeat(4, minmax(126px, auto));
 }
 
 /* Branch area assignments */

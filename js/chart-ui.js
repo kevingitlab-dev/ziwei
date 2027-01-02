@@ -738,16 +738,26 @@ export class ChartUI {
     if (this.connMode === 'flying') {
       const landingCounts = new Map();
       const pathsHtml = [];
+      const selfFlies = (focusPalace.flyingMutagens || []).filter((f) => f.targetPalaceIndex >= 0 && f.isSelfMutagen);
+      if (selfFlies.length > 0) {
+        selfFlies.forEach((sf, idx) => {
+          const sfCol = typeColorMap[sf.type] || colPrimary;
+          const r = (12 + idx * 3.5).toFixed(1);
+          pathsHtml.push(`<circle cx="${aTarget.x.toFixed(1)}" cy="${aTarget.y.toFixed(1)}" r="${r}" fill="none" stroke="${sfCol}" stroke-width="2.2" stroke-dasharray="4 3" />`);
+        });
+        const dx = Math.abs(aTarget.x - cx) < 8 ? 0 : (aTarget.x > cx ? -10 : 10);
+        const anchor = Math.abs(aTarget.x - cx) < 8 ? 'middle' : (aTarget.x > cx ? 'end' : 'start');
+        const dy = aTarget.y > cy ? -16 : 18;
+        const tspans = selfFlies
+          .map((sf, i) => `${i > 0 ? `<tspan fill="${colPrimary}">・</tspan>` : ''}<tspan fill="${typeColorMap[sf.type] || colPrimary}">自${sf.type}</tspan>`)
+          .join('');
+        pathsHtml.push(`<text x="${(aTarget.x + dx).toFixed(1)}" y="${(aTarget.y + dy).toFixed(1)}" font-size="11" font-weight="700" text-anchor="${anchor}">${tspans}</text>`);
+      }
+
       (focusPalace.flyingMutagens || []).forEach((f) => {
         if (f.targetPalaceIndex < 0) return;
+        if (f.isSelfMutagen) return;
         const col = typeColorMap[f.type] || colPrimary;
-        if (f.isSelfMutagen) {
-          pathsHtml.push(`
-            <circle cx="${aTarget.x.toFixed(1)}" cy="${aTarget.y.toFixed(1)}" r="12" fill="none" stroke="${col}" stroke-width="2.2" stroke-dasharray="4 3" />
-            <text x="${(aTarget.x + (aTarget.x > cx ? -16 : 16)).toFixed(1)}" y="${(aTarget.y + (aTarget.y > cy ? -14 : 16)).toFixed(1)}" fill="${col}" font-size="11" font-weight="700" text-anchor="middle">自${f.type}</text>
-          `);
-          return;
-        }
         const count = landingCounts.get(f.targetPalaceIndex) || 0;
         landingCounts.set(f.targetPalaceIndex, count + 1);
         const pull = 0.22 + count * 0.24 * (count % 2 === 0 ? -1 : 1);

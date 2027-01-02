@@ -35,7 +35,7 @@
         </div>
         <div class="min-w-0">
           <div class="font-serif-tc font-bold text-base sm:text-lg tracking-wider text-[var(--text-primary)] leading-none truncate">星曜策</div>
-          <div class="hidden sm:block text-[0.68rem] text-[var(--text-secondary)] tracking-widest mt-0.5">MODERN ASTROLABE · 紫微深度策略報告</div>
+          <div class="hidden sm:block text-[0.68rem] text-[var(--text-secondary)] tracking-widest mt-0.5 whitespace-nowrap truncate">MODERN ASTROLABE · 紫微深度策略報告</div>
         </div>
       </div>
 
@@ -218,7 +218,7 @@
                   <input id="input-use-tst" type="checkbox" class="accent-[var(--accent-primary)] w-4 h-4 flex-shrink-0" />
                   <span>啟用真太陽時校正（依出生城市經度與天文均時差換算時辰）</span>
                 </label>
-                <div id="tst-fields-wrap" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                <div id="tst-fields-wrap" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
                   <div class="lg:col-span-3 min-w-0">
                     <label class="field-label" for="input-clock-time">出生鐘錶時間</label>
                     <input id="input-clock-time" type="time" class="field-input" value="12:15" />
@@ -228,8 +228,8 @@
                     <select id="input-city" class="field-select w-full"></select>
                   </div>
                   <div class="lg:col-span-2 min-w-0">
-                    <label class="field-label" for="input-longitude">經度（°E，負=西經）</label>
-                    <input id="input-longitude" type="number" min="-180" max="180" step="0.01" class="field-input" value="121.56" />
+                    <label class="field-label" for="input-longitude" title="東經為正數（°E），西經請輸入負數（例如 -74.01）">經度（°E）</label>
+                    <input id="input-longitude" type="number" min="-180" max="180" step="0.01" class="field-input" value="121.56" placeholder="負數=西經" title="東經為正數（0～180），西經請輸入負數（-180～0）" />
                   </div>
                   <div class="lg:col-span-2 min-w-0">
                     <label class="field-label" for="input-utc">時區（UTC）</label>
